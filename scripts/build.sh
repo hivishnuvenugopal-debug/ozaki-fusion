@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Configure and build on Levante. Run on a login node: the first configure
+# downloads CUTLASS, which needs internet access.
+#
+# Usage: scripts/build.sh [extra CMake arguments]
+#   BUILD_DIR   build directory (default: build)
+#   JOBS        parallel compile jobs (default: 4, because login nodes are shared)
+set -eo pipefail   # no "-u": the module system reads unset variables
+cd "$(dirname "$0")/.."
+source env/levante.sh
+
+BUILD_DIR="${BUILD_DIR:-build}"
+cmake -S . -B "$BUILD_DIR" "$@"
+cmake --build "$BUILD_DIR" -j "${JOBS:-4}"

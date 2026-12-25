@@ -1,0 +1,8 @@
+# Personal settings. Copy to env/local.sh (ignored by git) and edit.
+
+# Where scripts/sync.sh copies the source tree: <ssh host>:<absolute path>
+export OZGEMM_REMOTE="levante:/work/<project>/<user>/ozaki_gemm_lab"
+
+# Slurm account for GPU jobs. Slurm reads these variables by itself.
+export SBATCH_ACCOUNT="<project>_gpu"
+export SLURM_ACCOUNT="$SBATCH_ACCOUNT"

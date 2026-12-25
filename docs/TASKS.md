@@ -10,7 +10,7 @@ fusion is predicted to win.
 
 ## Day 1: exact reference and baselines
 
-- [ ] 1.1 Repo layout, CMake build, pinned CUDA and CUTLASS versions
+- [x] 1.1 Repo layout, CMake build, pinned CUDA and CUTLASS versions
 - [ ] 1.2 Slurm scripts: `gpu-devel` for tests, `gpu` for final benchmarks
 - [ ] 1.3 Python reference of the full scheme using big integers
 - [ ] 1.4 CRT table generator (Python) that writes a C++ header
