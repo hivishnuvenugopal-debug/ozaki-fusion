@@ -1,0 +1,11 @@
+command         ./build/bench_baselines
+date            2026-12-25T22:14:06+01:00
+job             30233410 on l50124
+source          0e7d9e6290b527313b2387d941a0bb0873cdbfa9
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9a7379a0-33f8-3748-8f08-0b2de17686d6, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 65.66 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9a7379a0-33f8-3748-8f08-0b2de17686d6, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 56, 104.50 W, 500.00 W, 0x0000000000000000
