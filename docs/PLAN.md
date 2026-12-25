@@ -135,7 +135,7 @@ and sent to native DGEMM.
   the INT32 accumulator, UINT8 store.
 - Bit-exact comparison with the Day 2 backend for every modulus.
 - Nsight Compute: check Tensor Core use, HBM traffic and register spills.
-- **Decision point:** measure eff_fused and compute k*. If k* is below 1024, use
+- **Decision point:** measure P_fused and compute k*. If k* is below 1024, use
   the start of Day 4 to tune the multiply loop. Report the result either way.
 
 ### Day 4: tuning, comparison and accuracy
@@ -143,13 +143,13 @@ and sent to native DGEMM.
   a script that picks the best per size. Limit: 6 variants.
 - Key experiment: fused against unfused over a k sweep at fixed m = n.
 - Same-GPU comparison with fp64-emu (each path pinned), GEMMul8, native DGEMM,
-  and cuBLAS emulation if it engages.
+  and cuBLAS emulation, which runs on A100.
 - Accuracy against N = 13 to 18 and exponent spread phi = 0 to 4, including the
   cases that fail.
 - **Done when:** all plots come from one command.
 
 ### Day 5: Blackwell prediction and write-up
-- Model: `T = N*2mnk/(eff*P_int8) + bytes/BW + T_fp64 + T_launch`, fitted on A100.
+- Model: `T = N*2mnk/P(k) + bytes/BW + T_fp64 + T_launch`, fitted on A100.
 - Compare predicted and measured crossover k* on A100.
 - Predict B200, then compare with published values that were not used in the
   fit: GEMMul8 at 125 TFLOPS (B200, n=16384, 16 moduli) and cuBLAS at up to

@@ -1,0 +1,11 @@
+command         ./build/bench_cublas_emulation
+date            2026-12-25T22:28:00+01:00
+job             30233550 on l50124
+source          71a9624c89e07d8ad47922222248a2828b2051e2
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-8bd0227a-a19c-60fb-df68-e2fd808444b5, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 44, 68.19 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-8bd0227a-a19c-60fb-df68-e2fd808444b5, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 50, 102.92 W, 500.00 W, 0x0000000000000000

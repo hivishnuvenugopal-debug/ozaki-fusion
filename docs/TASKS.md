@@ -59,7 +59,7 @@ fusion is predicted to win.
 - [ ] 3.4 Connect it as the `fused` backend behind the same API
 - [ ] 3.5 Bit-exact tests against the `cublas` backend
 - [ ] 3.6 Nsight Compute profile: HBM traffic, Tensor Core use, register spills
-- [ ] 3.7 Measure eff_fused and eff_cublas, compute k*, and write the prediction down
+- [ ] 3.7 Measure P_fused and P_cublas, compute k*, and write the prediction down
 - [ ] 3.8 Decision: if k* < 1024, start Day 4 by tuning the multiply loop
 
 | Success measure | Target |
