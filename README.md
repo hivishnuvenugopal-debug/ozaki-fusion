@@ -1,8 +1,8 @@
 # FP64 matrix multiplication on INT8 Tensor Cores
 
 A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
-A100. **Work in progress:** the build and toolchain check are in place; the
-emulation itself is not implemented yet.
+A100. **Work in progress:** the build, the toolchain check and the
+exact Python reference are in place; the GPU emulation is not implemented yet.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 [docs/TASKS.md](docs/TASKS.md) for progress.
@@ -35,7 +35,13 @@ The first run downloads CUTLASS (about 250 MB) and needs internet access.
 
 ## Test and benchmark
 
-Both need an A100. Submit from the project directory on Levante:
+The exact reference needs only Python 3.8 or newer with NumPy, and runs anywhere:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+The full test suite and the benchmarks need an A100. Submit from the project directory on Levante:
 
 ```bash
 source env/local.sh
@@ -56,6 +62,8 @@ kernel, and requires both to match a CPU result exactly.
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
 | `scripts/` | Copy to Levante, build |
+| `reference/` | Exact Python reference of the scheme |
 | `slurm/` | Test and benchmark jobs |
+| `tests/` | Tests of the reference |
 | `tools/` | Toolchain check |
 | `docs/` | Plan and task list |

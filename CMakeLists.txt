@@ -59,6 +59,13 @@ target_compile_options(ozgemm_options INTERFACE
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 
+# Exact Python reference. It needs NumPy but no GPU: "ctest -L cpu".
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME reference
+  COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(reference PROPERTIES LABELS cpu)
+
 # Proves that compiler, driver, cuBLAS and CUTLASS work together on this GPU.
 add_executable(toolchain_check tools/toolchain_check.cu)
 target_link_libraries(toolchain_check PRIVATE
