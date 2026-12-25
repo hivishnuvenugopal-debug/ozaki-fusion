@@ -83,6 +83,10 @@ target_include_directories(ozgemm_bench INTERFACE ${CMAKE_SOURCE_DIR}/bench)
 target_link_libraries(ozgemm_bench INTERFACE
   ozgemm_options ozgemm_headers CUDA::nvml)
 
+# Native DGEMM, cuBLAS INT8 GEMM and memory bandwidth.
+add_executable(bench_baselines bench/bench_baselines.cu)
+target_link_libraries(bench_baselines PRIVATE ozgemm_bench CUDA::cublas)
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 
