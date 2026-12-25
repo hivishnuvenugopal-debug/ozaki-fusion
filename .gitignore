@@ -1,0 +1,7 @@
+build*/
+*.o
+*.pdf
+slurm-*.out
+__pycache__/
+.venv/
+third_party/
