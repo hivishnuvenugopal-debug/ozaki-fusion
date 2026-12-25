@@ -62,8 +62,9 @@ kernel, and requires both to match a CPU result exactly.
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
 | `scripts/` | Copy to Levante, build |
+| `include/` | C++ headers: CRT constants, modular reduction |
 | `reference/` | Exact Python reference of the scheme |
 | `slurm/` | Test and benchmark jobs |
-| `tests/` | Tests of the reference |
-| `tools/` | Toolchain check |
+| `tests/` | Tests of the reference and the CRT constants |
+| `tools/` | Toolchain check, CRT table generator |
 | `docs/` | Plan and task list |

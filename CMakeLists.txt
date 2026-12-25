@@ -56,15 +56,40 @@ target_compile_options(ozgemm_options INTERFACE
   # the generated instructions.
   $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
 
+# ---- Generated CRT constants ---------------------------------------------------
+# Rebuilt whenever the generator or the reference changes, so the C++ code always
+# uses the moduli of the Python reference.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(OZGEMM_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated)
+set(OZGEMM_CRT_TABLES ${OZGEMM_GENERATED_DIR}/ozgemm/generated/crt_tables.inc)
+add_custom_command(
+  OUTPUT ${OZGEMM_CRT_TABLES}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_crt_tables.py
+          ${OZGEMM_CRT_TABLES}
+  DEPENDS tools/gen_crt_tables.py reference/ozaki2.py
+  COMMENT "Generating CRT tables")
+add_custom_target(ozgemm_tables DEPENDS ${OZGEMM_CRT_TABLES})
+
+# Headers of this project. Linking to this target also creates the tables first.
+add_library(ozgemm_headers INTERFACE)
+target_include_directories(ozgemm_headers INTERFACE
+  ${CMAKE_SOURCE_DIR}/include ${OZGEMM_GENERATED_DIR})
+add_dependencies(ozgemm_headers ozgemm_tables)
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 
 # Exact Python reference. It needs NumPy but no GPU: "ctest -L cpu".
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME reference
   COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(reference PROPERTIES LABELS cpu)
+
+# Recomputes the generated constants in C++ and compares.
+add_executable(test_crt_tables tests/test_crt_tables.cpp)
+target_link_libraries(test_crt_tables PRIVATE ozgemm_options ozgemm_headers)
+add_test(NAME crt_tables COMMAND test_crt_tables)
+set_tests_properties(crt_tables PROPERTIES LABELS cpu)
 
 # Proves that compiler, driver, cuBLAS and CUTLASS work together on this GPU.
 add_executable(toolchain_check tools/toolchain_check.cu)

@@ -13,7 +13,7 @@ fusion is predicted to win.
 - [x] 1.1 Repo layout, CMake build, pinned CUDA and CUTLASS versions
 - [x] 1.2 Slurm scripts: `gpu-devel` for tests, `gpu` for final benchmarks
 - [x] 1.3 Python reference of the full scheme using big integers
-- [ ] 1.4 CRT table generator (Python) that writes a C++ header
+- [x] 1.4 CRT table generator (Python) that writes a C++ header
 - [ ] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
 - [ ] 1.6 Baselines: native DGEMM, `cublasGemmEx` INT8, HBM bandwidth
 - [ ] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
