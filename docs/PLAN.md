@@ -1,37 +1,65 @@
-# Fused Ozaki-II DGEMM kernels for NVIDIA Ampere
+# When does kernel fusion pay off for FP64 emulation?
 
-**Question:** how much of the cost of emulating FP64 matrix multiplication on
-INT8 Tensor Cores can be removed by doing the modular reduction inside the GEMM
-kernel, and what does the A100 result predict for Blackwell?
+A CUTLASS implementation and performance model of Ozaki-II DGEMM on A100, with
+predictions for Blackwell.
 
-## Why this project
+**Question:** Ozaki-II runs one INT8 GEMM per modulus. Reducing each result
+inside the GEMM kernel ("fusion") avoids a round trip through GPU memory. For
+which matrix shapes does that beat calling cuBLAS and reducing afterwards, and
+can a simple model predict the answer?
+
+## Existing work
 
 Ozaki scheme II turns one DGEMM into N exact INT8 GEMMs, one per modulus, and
-recovers the result with the Chinese Remainder Theorem.
+recovers the result with the Chinese Remainder Theorem (CRT). Fused kernels for
+it already exist, including on Ampere:
 
-| Existing work | What it does | What it leaves open |
+| Work | What it does | Published A100 result |
 |---|---|---|
-| GEMMul8 (arXiv 2508.03984) | Calls cuBLAS INT8 GEMM per modulus. 24.5 TFLOPS on A100 at n=16384, 14 moduli, about 1.4x native | Each INT32 product goes out to HBM and back before reduction |
-| cuBLAS, CUDA 13.4.2 | Ozaki-II built in, published for GB200, RTX PRO 6000 and Rubin | Closed source |
-| EmuGEMM (arXiv 2606.25453) | Fuses the reduction into the kernel | Hopper and Blackwell only; authors leave other architectures open |
+| fp64-emu (github.com/CharlesCNorton/fp64-emu) | Fused `mma.sync` kernel with in-register reduction; picks it or cuBLAS by timing both | 19.62 TFLOPS at n=8192, 1.09x native; slower than native below that |
+| GEMMul8 (arXiv 2508.03984) | cuBLAS INT8 GEMM per modulus, not fused | 24.5 TFLOPS at n=16384 with 14 moduli, about 1.4x native |
+| cuozaki (github.com/MechaFauna-ai/cuozaki) | Custom `mma.sync` kernel for sm_80 and newer | None; RTX 5090 only |
+| 26f_comp2 (github.com/dohun754/26f_comp2) | Reduction and CRT both inside the kernel | None; built for Turing (sm_75) |
+| EmuGEMM (arXiv 2606.25453) | Fused kernels for Hopper and Blackwell | None |
+| cuBLAS FP64 emulation | Ozaki-I, plus Ozaki-II from CUDA 13.4.2 | None found. The docs list 8.x as supported; fp64-emu reports it does not engage below Blackwell |
 
-This project builds the fused kernel for Ampere (`mma.sync`, CUTLASS). It does
-not claim a new algorithm.
+**What this project adds:** a controlled A100 comparison of fused and unfused
+versions of the same pipeline, and a tested model of where fusion wins. The
+fp64-emu A100 figure is compared with native DGEMM only, and does not say which
+of its two paths ran. No earlier study of this kind was found in a search of
+papers and public repositories in December 2026.
 
-## Expected gain (to be tested, not yet measured)
+**What it does not claim:** a new algorithm, the first fused kernel, or a speed
+record. The kernel here is written independently with CUTLASS; the projects
+above are used only as references and benchmarks.
 
-Per modulus, assuming 80% of INT8 peak and 85% of 2.0 TB/s HBM bandwidth:
+## Hypothesis (to be tested, not yet measured)
 
-| n | INT8 GEMM | INT32 round trip | Share fusion can remove |
+Per modulus, fusion saves 8 bytes of memory traffic per output element (INT32
+write plus read). It loses if the custom multiply loop is less efficient than
+cuBLAS. Setting the two equal gives a crossover in the inner dimension k:
+
+    k* = 4 * P_int8 / (BW * (1/eff_fused - 1/eff_cublas))
+
+Fusion should win for k < k*, whatever m and n are, once both are large. If the
+custom loop is at least as efficient as cuBLAS, fusion should always win. The
+formula ignores launch cost and L2 cache hits, which matter for small outputs.
+
+Expected size of the effect, assuming 80% of INT8 peak and 85% of 2.0 TB/s HBM
+bandwidth:
+
+| n = k | INT8 GEMM | INT32 round trip | Share fusion can remove |
 |---|---|---|---|
 | 2048 | 0.034 ms | 0.020 ms | 36% |
 | 4096 | 0.275 ms | 0.079 ms | 22% |
 | 8192 | 2.20 ms | 0.32 ms | 13% |
 | 16384 | 17.6 ms | 1.26 ms | 7% |
 
-The target is therefore n = 2048 to 8192. The share covers only the GEMM and
-reduction phases, so the end-to-end gain will be smaller. The hard ceiling on
-A100 with 15 moduli is 624/15 = 41.6 TFLOPS.
+The share covers only the GEMM and reduction phases, so the end-to-end gain is
+smaller. The key experiment fixes m = n and sweeps k, as in the low-k trailing
+updates of LU and Cholesky. Native DGEMM may still be fastest at small k on
+A100; that is reported as well. The hard ceiling with 15 moduli is
+624/15 = 41.6 TFLOPS.
 
 Bits kept per operand at n=16384: 47.4 with 14 moduli, 51.2 with 15, 55.0 with
 16. The default is 16; 14 and 15 are the faster settings.
@@ -56,6 +84,8 @@ and sent to native DGEMM.
 - Python reference of the full scheme with big integers, plus the CRT table generator.
 - Benchmark harness: native DGEMM, raw `cublasGemmEx` INT8, HBM bandwidth.
 - Small inline-PTX `mma.sync` loop that measures the real INT8 ceiling.
+- Check whether cuBLAS FP64 emulation engages on A100 (output or timing differs
+  from native).
 - **Done when:** the reference matches exact integer products, and the measured
   A100 numbers replace the assumptions in the table above.
 
@@ -72,37 +102,47 @@ and sent to native DGEMM.
   the INT32 accumulator, UINT8 store.
 - Bit-exact comparison with the Day 2 backend for every modulus.
 - Nsight Compute: check Tensor Core use, HBM traffic and register spills.
-- **Decision point:** if the fused kernel is slower than cuBLAS plus mod at
-  n=4096, use Day 4 to tune it and report the result either way.
+- **Decision point:** measure eff_fused and compute k*. If k* is below 1024, use
+  the start of Day 4 to tune the multiply loop. Report the result either way.
 
-### Day 4: kernel generation, tuning and accuracy
+### Day 4: tuning, comparison and accuracy
 - Python generator that emits kernel variants (tile shape, pipeline stages) and
-  a script that picks the best per size. Limit: about 12 variants.
+  a script that picks the best per size. Limit: 6 variants.
+- Key experiment: fused against unfused over a k sweep at fixed m = n.
+- Same-GPU comparison with fp64-emu (each path pinned), GEMMul8, native DGEMM,
+  and cuBLAS emulation if it engages.
 - Accuracy against N = 13 to 18 and exponent spread phi = 0 to 4, including the
   cases that fail.
-- Same-node comparison with GEMMul8 and native DGEMM, n = 1024 to 16384.
-- **Done when:** the throughput, accuracy and breakdown plots come from one command.
+- **Done when:** all plots come from one command.
 
 ### Day 5: Blackwell prediction and write-up
 - Model: `T = N*2mnk/(eff*P_int8) + bytes/BW + T_fp64 + T_launch`, fitted on A100.
+- Compare predicted and measured crossover k* on A100.
 - Predict B200, then compare with published values that were not used in the
   fit: GEMMul8 at 125 TFLOPS (B200, n=16384, 16 moduli) and cuBLAS at up to
   147 TFLOPS (GB200).
 - Report B200 and B300 separately. B300 has much lower INT8 throughput, so
   INT8 emulation behaves differently there.
-- README with the main plot first, then method, results and limits.
+- README with the main plot first, then method, results, limits and credit to
+  earlier work.
 - **Optional:** run the `cublas` backend on a rented B200 and add measured points.
 
 ## If time runs short, cut in this order
 1. Blackwell run
-2. Extra kernel variants beyond 3 or 4
-3. alpha/beta and rectangular benchmarks (keep the tests)
+2. Kernel variants beyond 3
+3. alpha/beta benchmarks (keep the tests)
+4. cuBLAS emulation comparison
 
-Do not cut the bit-exact tests, the GEMMul8 comparison or the phase breakdown.
+Do not cut the bit-exact tests, the k sweep, the fp64-emu and GEMMul8
+comparisons, or the phase breakdown.
 
 ## Known risks
 - **cuBLAS INT8 is hard to beat.** Fusion saves memory traffic, but a slower
   multiply loop can cancel that. Day 3 measures this directly.
+- **A100 is a hard target.** Its native FP64 is fast, so emulation may gain
+  little or nothing end to end. The fusion question can still be answered.
+- **External builds.** fp64-emu needs PyTorch. Prepare that environment before
+  Day 4.
 - **Ampere kernels do not carry over to Blackwell.** Blackwell needs
   `tcgen05.mma`. The Blackwell run uses the cuBLAS backend; a fused Blackwell
   kernel is future work.
@@ -116,4 +156,6 @@ Do not cut the bit-exact tests, the GEMMul8 comparison or the phase breakdown.
 - Ozaki, Uchino, Imamura, Ozaki Scheme II (arXiv 2504.08009)
 - GEMMul8 (arXiv 2508.03984); FP8 variant and B200 data (arXiv 2603.10634)
 - EmuGEMM (arXiv 2606.25453)
+- fp64-emu, cuozaki and 26f_comp2 (GitHub, linked above)
+- cuBLAS documentation, floating point emulation section
 - NVIDIA blog, Nov 2026, "Faster Scientific Simulations with New FP64 Algorithms in NVIDIA cuBLAS"

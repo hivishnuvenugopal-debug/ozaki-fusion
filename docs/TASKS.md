@@ -1,0 +1,128 @@
+# Tasks and success measures
+
+Background and reasoning are in [PLAN.md](PLAN.md). Thresholds below are targets
+set before measuring, using published A100 results as a guide. If one is
+missed, record the measured value and the reason; do not move the target.
+
+Notation: N = number of moduli, n = matrix size (square unless stated),
+phi = exponent spread of the test matrices, k* = inner dimension below which
+fusion is predicted to win.
+
+## Day 1: exact reference and baselines
+
+- [ ] 1.1 Repo layout, CMake build, pinned CUDA and CUTLASS versions
+- [ ] 1.2 Slurm scripts: `gpu-devel` for tests, `gpu` for final benchmarks
+- [ ] 1.3 Python reference of the full scheme using big integers
+- [ ] 1.4 CRT table generator (Python) that writes a C++ header
+- [ ] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
+- [ ] 1.6 Baselines: native DGEMM, `cublasGemmEx` INT8, HBM bandwidth
+- [ ] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
+- [ ] 1.8 Check whether cuBLAS FP64 emulation engages on A100
+- [ ] 1.9 Replace the assumed numbers in PLAN.md with measured ones
+
+| Success measure | Target |
+|---|---|
+| Clean build and test run on Levante | One command each |
+| Reference vs exact integer product, N = 14 to 18 | 0 mismatches |
+| CRT tables: moduli pairwise coprime, inverses correct | Checked by a test |
+| Repeatability of baseline timings | Spread within 3% at n >= 4096 |
+| `mma.sync` loop | At least 90% of 624 TOPS |
+| cuBLAS emulation on A100 | Clear yes or no, with evidence |
+
+## Day 2: complete DGEMM on the cuBLAS backend
+
+- [ ] 2.1 Scaling factors per row of A and column of B (fast mode)
+- [ ] 2.2 FP64 to INT8 residue kernel
+- [ ] 2.3 INT8 GEMM per modulus through `cublasGemmEx`
+- [ ] 2.4 INT32 to UINT8 mod kernel (Barrett reduction)
+- [ ] 2.5 CRT reconstruction in double-double, inverse scaling, alpha/beta
+- [ ] 2.6 NaN/Inf detection with fallback to native DGEMM
+- [ ] 2.7 Test suite: residues, integer product, FP64 error, rectangular sizes, edge cases
+- [ ] 2.8 Per-phase timers and first breakdown plot
+
+| Success measure | Target |
+|---|---|
+| Residues and INT8 products vs reference | Bit-exact for every modulus |
+| Max relative error, N = 16, phi = 0.5 | No worse than native DGEMM |
+| Worst-case operands (all -128, largest allowed k) | No INT32 overflow |
+| Phase times vs total time | Sum within 5% |
+| Throughput at n = 16384, N = 14 | At least 80% of GEMMul8's published 24.5 TFLOPS |
+
+**Minimum viable project:** everything up to here, plus the README.
+
+## Day 3: the fused kernel
+
+- [ ] 3.1 Stock CUTLASS INT8 GEMM on SM80, compared with cuBLAS
+- [ ] 3.2 Custom output operator: Barrett reduction in registers, UINT8 store
+- [ ] 3.3 Pass the modulus as a runtime parameter, so one kernel serves all moduli
+- [ ] 3.4 Connect it as the `fused` backend behind the same API
+- [ ] 3.5 Bit-exact tests against the `cublas` backend
+- [ ] 3.6 Nsight Compute profile: HBM traffic, Tensor Core use, register spills
+- [ ] 3.7 Measure eff_fused and eff_cublas, compute k*, and write the prediction down
+- [ ] 3.8 Decision: if k* < 1024, start Day 4 by tuning the multiply loop
+
+| Success measure | Target |
+|---|---|
+| Fused output vs `cublas` backend | Bit-exact for every modulus and test size |
+| Output traffic per element per modulus | 1 byte written, against 4 written + 4 read + 1 written |
+| Register spills | None |
+| Multiply loop efficiency | At least 90% of cuBLAS INT8 at n = 8192 |
+| GEMM + reduction time at n = 4096 | At least 10% below the `cublas` backend |
+
+## Day 4: tuning, comparison and accuracy
+
+- [ ] 4.1 Python generator for kernel variants (tile shape, pipeline stages), at most 6
+- [ ] 4.2 Tuning script that selects the best variant per size
+- [ ] 4.3 Key experiment: fused vs unfused, m = n = 8192, k = 256 to 16384
+- [ ] 4.4 Build GEMMul8 and fp64-emu; run them on the same GPU with the same matrices
+- [ ] 4.5 Run fp64-emu twice, with its fused and its cuBLAS path pinned
+- [ ] 4.6 Square-size benchmark on the 80 GB `gpu` partition, n = 1024 to 16384
+- [ ] 4.7 Accuracy sweep: N = 13 to 18, phi = 0 to 4, including failing cases
+- [ ] 4.8 Plots: k sweep, throughput, accuracy, phase breakdown
+
+| Success measure | Target |
+|---|---|
+| All generated variants | Pass the bit-exact tests |
+| k sweep | Winner clear at each k: difference larger than the timing spread, or marked as a tie |
+| End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested |
+| End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x |
+| fp64-emu at n = 8192 | Within 10% of its published 19.62 TFLOPS, or the difference explained |
+| Accuracy limits | Smallest sufficient N stated for each phi |
+| Reproducibility | One command regenerates all plots from the CSV files |
+
+## Day 5: Blackwell prediction and write-up
+
+- [ ] 5.1 Fit the performance model on part of the A100 data
+- [ ] 5.2 Check it on A100 sizes left out of the fit
+- [ ] 5.3 Compare the k* written down on Day 3 with the measured crossover
+- [ ] 5.4 Predict B200 and B300 separately, with an uncertainty range
+- [ ] 5.5 Compare with published B200 results only after the prediction is written down
+- [ ] 5.6 README: main plot, method, results, limits, earlier work, how to reproduce
+- [ ] 5.7 Review comments in every source file; clean build from a fresh clone
+- [ ] 5.8 Resume bullets using measured numbers only
+- [ ] 5.9 Optional: run the `cublas` backend on a rented B200
+
+| Success measure | Target |
+|---|---|
+| Fused or unfused: model picks the measured winner | At least 90% of non-tied shapes |
+| Model error on held-out A100 sizes | Within 10% |
+| B200 prediction vs GEMMul8's published 125 TFLOPS (n = 16384, N = 16) | Within 25% |
+| Fresh clone on Levante | Builds and passes tests using only the README |
+| README | Main result and its limits visible without scrolling |
+
+## Every day
+
+- [ ] All tests pass before the day's last commit
+- [ ] New code is thoroughly commented, including the numerical reasoning
+- [ ] Raw benchmark output is saved with GPU model, CUDA version and commit hash
+
+## Overall success
+
+| Level | Meaning |
+|---|---|
+| Minimum | Correct, tested Ozaki-II DGEMM with phase breakdown and README |
+| Target | Bit-exact fused kernel, measured k sweep, and a model that predicts where fusion wins, with a checked Blackwell prediction |
+| Stretch | Fused kernel matches or beats fp64-emu and GEMMul8 for n = 2048 to 8192, plus measured B200 points |
+
+A fused kernel that is correct but not faster still counts as a result if the
+profile explains why.
