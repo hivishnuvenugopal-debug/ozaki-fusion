@@ -72,7 +72,10 @@ Bits kept per operand at n=16384: 47.4 with 14 moduli, 51.2 with 15, 55.0 with
    - Backend `cublas`: `cublasGemmEx`, then a separate mod kernel.
    - Backend `fused`: CUTLASS kernel whose epilogue reduces mod m in registers
      and writes UINT8.
-3. **Reconstruct:** CRT in double-double, inverse scaling, alpha/beta.
+3. **Reconstruct:** CRT in exact multi-word integer arithmetic, one rounding to
+   FP64, inverse scaling, alpha/beta. Exact arithmetic lets the final result be
+   compared with the reference bit for bit (alpha = 1, beta = 0). Both backends
+   share this step, so its cost does not affect which one is faster.
 
 Scope: real DGEMM, column-major, single GPU, finite inputs. NaN/Inf are detected
 and sent to native DGEMM.

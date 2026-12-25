@@ -21,6 +21,12 @@ require_current_build() {
   fi
 }
 
+# Benchmarks write this into every CSV row.
+if [ -f SOURCE_VERSION ]; then
+  OZGEMM_SOURCE="$(cat SOURCE_VERSION)"
+  export OZGEMM_SOURCE
+fi
+
 # Print everything needed to interpret a measurement later.
 print_provenance() {
   echo "date            $(date --iso-8601=seconds)"

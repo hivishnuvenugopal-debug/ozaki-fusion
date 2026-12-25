@@ -14,7 +14,7 @@ fusion is predicted to win.
 - [x] 1.2 Slurm scripts: `gpu-devel` for tests, `gpu` for final benchmarks
 - [x] 1.3 Python reference of the full scheme using big integers
 - [x] 1.4 CRT table generator (Python) that writes a C++ header
-- [ ] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
+- [x] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
 - [ ] 1.6 Baselines: native DGEMM, `cublasGemmEx` INT8, HBM bandwidth
 - [ ] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
 - [ ] 1.8 Check whether cuBLAS FP64 emulation engages on A100
@@ -25,7 +25,7 @@ fusion is predicted to win.
 | Clean build and test run on Levante | One command each |
 | Reference vs exact integer product, N = 14 to 18 | 0 mismatches |
 | CRT tables: moduli pairwise coprime, inverses correct | Checked by a test |
-| Repeatability of baseline timings | Spread within 3% at n >= 4096 |
+| Repeatability of baseline timings | Spread (interquartile range / median) within 3% at n >= 4096 |
 | `mma.sync` loop | At least 90% of 624 TOPS |
 | cuBLAS emulation on A100 | Clear yes or no, with evidence |
 
@@ -35,7 +35,7 @@ fusion is predicted to win.
 - [ ] 2.2 FP64 to INT8 residue kernel
 - [ ] 2.3 INT8 GEMM per modulus through `cublasGemmEx`
 - [ ] 2.4 INT32 to UINT8 mod kernel (Barrett reduction)
-- [ ] 2.5 CRT reconstruction in double-double, inverse scaling, alpha/beta
+- [ ] 2.5 CRT reconstruction in exact integer arithmetic, inverse scaling, alpha/beta
 - [ ] 2.6 NaN/Inf detection with fallback to native DGEMM
 - [ ] 2.7 Test suite: residues, integer product, FP64 error, rectangular sizes, edge cases
 - [ ] 2.8 Per-phase timers and first breakdown plot
@@ -43,6 +43,7 @@ fusion is predicted to win.
 | Success measure | Target |
 |---|---|
 | Residues and INT8 products vs reference | Bit-exact for every modulus |
+| Final FP64 result vs reference, alpha = 1, beta = 0 | Bit-exact |
 | Max relative error, N = 16, phi = 0.5 | No worse than native DGEMM |
 | Worst-case operands (all -128, largest allowed k) | No INT32 overflow |
 | Phase times vs total time | Sum within 5% |

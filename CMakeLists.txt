@@ -76,6 +76,13 @@ target_include_directories(ozgemm_headers INTERFACE
   ${CMAKE_SOURCE_DIR}/include ${OZGEMM_GENERATED_DIR})
 add_dependencies(ozgemm_headers ozgemm_tables)
 
+# ---- Benchmark harness ---------------------------------------------------------
+# NVML reads the clock speed and throttle state during a measurement.
+add_library(ozgemm_bench INTERFACE)
+target_include_directories(ozgemm_bench INTERFACE ${CMAKE_SOURCE_DIR}/bench)
+target_link_libraries(ozgemm_bench INTERFACE
+  ozgemm_options ozgemm_headers CUDA::nvml)
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 
@@ -91,10 +98,23 @@ target_link_libraries(test_crt_tables PRIVATE ozgemm_options ozgemm_headers)
 add_test(NAME crt_tables COMMAND test_crt_tables)
 set_tests_properties(crt_tables PROPERTIES LABELS cpu)
 
+# Statistics, CSV and option parsing of the harness.
+add_executable(test_bench_util tests/test_bench_util.cpp)
+target_link_libraries(test_bench_util PRIVATE ozgemm_options)
+target_include_directories(test_bench_util PRIVATE bench)
+add_test(NAME bench_util COMMAND test_bench_util)
+set_tests_properties(bench_util PROPERTIES LABELS cpu)
+
+# Times kernels of known duration with the harness.
+add_executable(test_bench_timing tests/test_bench_timing.cu)
+target_link_libraries(test_bench_timing PRIVATE ozgemm_bench)
+add_test(NAME bench_timing COMMAND test_bench_timing)
+set_tests_properties(bench_timing PROPERTIES LABELS gpu)
+
 # Proves that compiler, driver, cuBLAS and CUTLASS work together on this GPU.
 add_executable(toolchain_check tools/toolchain_check.cu)
 target_link_libraries(toolchain_check PRIVATE
-  ozgemm_options ozgemm_cutlass CUDA::cublas)
+  ozgemm_options ozgemm_headers ozgemm_cutlass CUDA::cublas)
 add_test(NAME toolchain_check COMMAND toolchain_check)
 # Label for tests that need a GPU, so they can be excluded on login nodes with
 # "ctest -LE gpu".

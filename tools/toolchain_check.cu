@@ -19,28 +19,7 @@
 
 #include "cutlass/gemm/device/gemm.h"
 #include "cutlass/version.h"
-
-// Stop with a readable message if a CUDA runtime call fails.
-#define CHECK_CUDA(call)                                                  \
-  do {                                                                    \
-    const cudaError_t err_ = (call);                                      \
-    if (err_ != cudaSuccess) {                                            \
-      std::fprintf(stderr, "%s:%d: %s failed: %s\n", __FILE__, __LINE__,  \
-                   #call, cudaGetErrorString(err_));                      \
-      std::exit(1);                                                       \
-    }                                                                     \
-  } while (0)
-
-// Same for cuBLAS, which has its own status type.
-#define CHECK_CUBLAS(call)                                                \
-  do {                                                                    \
-    const cublasStatus_t err_ = (call);                                   \
-    if (err_ != CUBLAS_STATUS_SUCCESS) {                                  \
-      std::fprintf(stderr, "%s:%d: %s failed: %s\n", __FILE__, __LINE__,  \
-                   #call, cublasGetStatusString(err_));                   \
-      std::exit(1);                                                       \
-    }                                                                     \
-  } while (0)
+#include "ozgemm/check.h"
 
 namespace {
 
@@ -83,7 +62,7 @@ std::vector<int32_t> host_gemm(const std::vector<int8_t>& a,
 size_t count_mismatches(const int32_t* device_c,
                         const std::vector<int32_t>& reference) {
   std::vector<int32_t> c(reference.size());
-  CHECK_CUDA(cudaMemcpy(c.data(), device_c, c.size() * sizeof(int32_t),
+  OZGEMM_CHECK_CUDA(cudaMemcpy(c.data(), device_c, c.size() * sizeof(int32_t),
                         cudaMemcpyDeviceToHost));
   size_t bad = 0;
   for (size_t i = 0; i < c.size(); ++i) bad += (c[i] != reference[i]);
@@ -92,9 +71,9 @@ size_t count_mismatches(const int32_t* device_c,
 
 void run_cublas(const int8_t* a, const int8_t* b, int32_t* c) {
   cublasHandle_t handle;
-  CHECK_CUBLAS(cublasCreate(&handle));
+  OZGEMM_CHECK_CUBLAS(cublasCreate(&handle));
   int version = 0;
-  CHECK_CUBLAS(cublasGetVersion(handle, &version));
+  OZGEMM_CHECK_CUBLAS(cublasGetVersion(handle, &version));
   std::printf("cuBLAS version        %d\n", version);
 
   // cuBLAS assumes column-major storage. Our row-major C (M x N) is the same
@@ -102,13 +81,13 @@ void run_cublas(const int8_t* a, const int8_t* b, int32_t* c) {
   //   B is column-major K x N, so it needs "transpose".
   //   Row-major A (M x K) is already column-major A^T (K x M).
   const int32_t one = 1, zero = 0;
-  CHECK_CUBLAS(cublasGemmEx(handle, CUBLAS_OP_T, CUBLAS_OP_N, kN, kM, kK, &one,
+  OZGEMM_CHECK_CUBLAS(cublasGemmEx(handle, CUBLAS_OP_T, CUBLAS_OP_N, kN, kM, kK, &one,
                             b, CUDA_R_8I, kK, a, CUDA_R_8I, kK, &zero, c,
                             CUDA_R_32I, kN, CUBLAS_COMPUTE_32I,
                             CUBLAS_GEMM_DEFAULT));
   // cuBLAS returns before the GPU has finished, so wait and collect errors.
-  CHECK_CUDA(cudaDeviceSynchronize());
-  CHECK_CUBLAS(cublasDestroy(handle));
+  OZGEMM_CHECK_CUDA(cudaDeviceSynchronize());
+  OZGEMM_CHECK_CUBLAS(cublasDestroy(handle));
 }
 
 void run_cutlass(int8_t* a, int8_t* b, int32_t* c) {
@@ -124,7 +103,7 @@ void run_cutlass(int8_t* a, int8_t* b, int32_t* c) {
                  cutlassGetStatusString(status));
     std::exit(1);
   }
-  CHECK_CUDA(cudaDeviceSynchronize());
+  OZGEMM_CHECK_CUDA(cudaDeviceSynchronize());
 }
 
 }  // namespace
@@ -132,10 +111,10 @@ void run_cutlass(int8_t* a, int8_t* b, int32_t* c) {
 int main() {
   // ---- Versions, for the benchmark record -----------------------------------
   int driver = 0, runtime = 0;
-  CHECK_CUDA(cudaDriverGetVersion(&driver));
-  CHECK_CUDA(cudaRuntimeGetVersion(&runtime));
+  OZGEMM_CHECK_CUDA(cudaDriverGetVersion(&driver));
+  OZGEMM_CHECK_CUDA(cudaRuntimeGetVersion(&runtime));
   cudaDeviceProp prop;
-  CHECK_CUDA(cudaGetDeviceProperties(&prop, 0));
+  OZGEMM_CHECK_CUDA(cudaGetDeviceProperties(&prop, 0));
   std::printf("GPU                   %s (sm_%d%d, %.1f GiB)\n", prop.name,
               prop.major, prop.minor, prop.totalGlobalMem / 1073741824.0);
   std::printf("CUDA supported/runtime %d / %d\n", driver, runtime);
@@ -157,20 +136,20 @@ int main() {
   int8_t *da = nullptr, *db = nullptr;
   int32_t* dc = nullptr;
   const size_t c_bytes = reference.size() * sizeof(int32_t);
-  CHECK_CUDA(cudaMalloc(&da, a.size()));
-  CHECK_CUDA(cudaMalloc(&db, b.size()));
-  CHECK_CUDA(cudaMalloc(&dc, c_bytes));
-  CHECK_CUDA(cudaMemcpy(da, a.data(), a.size(), cudaMemcpyHostToDevice));
-  CHECK_CUDA(cudaMemcpy(db, b.data(), b.size(), cudaMemcpyHostToDevice));
+  OZGEMM_CHECK_CUDA(cudaMalloc(&da, a.size()));
+  OZGEMM_CHECK_CUDA(cudaMalloc(&db, b.size()));
+  OZGEMM_CHECK_CUDA(cudaMalloc(&dc, c_bytes));
+  OZGEMM_CHECK_CUDA(cudaMemcpy(da, a.data(), a.size(), cudaMemcpyHostToDevice));
+  OZGEMM_CHECK_CUDA(cudaMemcpy(db, b.data(), b.size(), cudaMemcpyHostToDevice));
 
   // ---- Compare --------------------------------------------------------------
   // The output is filled with a marker before each run. Otherwise a kernel
   // that wrote nothing could pass on the previous run's correct result.
-  CHECK_CUDA(cudaMemset(dc, 0x5A, c_bytes));
+  OZGEMM_CHECK_CUDA(cudaMemset(dc, 0x5A, c_bytes));
   run_cublas(da, db, dc);
   const size_t bad_cublas = count_mismatches(dc, reference);
 
-  CHECK_CUDA(cudaMemset(dc, 0x5A, c_bytes));
+  OZGEMM_CHECK_CUDA(cudaMemset(dc, 0x5A, c_bytes));
   run_cutlass(da, db, dc);
   const size_t bad_cutlass = count_mismatches(dc, reference);
 
@@ -179,9 +158,9 @@ int main() {
   std::printf("CUTLASS INT8 GEMM     %zu of %zu entries wrong\n", bad_cutlass,
               reference.size());
 
-  CHECK_CUDA(cudaFree(da));
-  CHECK_CUDA(cudaFree(db));
-  CHECK_CUDA(cudaFree(dc));
+  OZGEMM_CHECK_CUDA(cudaFree(da));
+  OZGEMM_CHECK_CUDA(cudaFree(db));
+  OZGEMM_CHECK_CUDA(cudaFree(dc));
 
   const bool ok = bad_cublas == 0 && bad_cutlass == 0;
   std::printf("%s\n", ok ? "PASS" : "FAIL");

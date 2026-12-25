@@ -59,12 +59,13 @@ kernel, and requires both to match a CPU result exactly.
 
 | Path | Content |
 |---|---|
+| `bench/` | Benchmark harness |
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
 | `scripts/` | Copy to Levante, build |
 | `include/` | C++ headers: CRT constants, modular reduction |
 | `reference/` | Exact Python reference of the scheme |
 | `slurm/` | Test and benchmark jobs |
-| `tests/` | Tests of the reference and the CRT constants |
+| `tests/` | Tests of the reference, CRT constants and harness |
 | `tools/` | Toolchain check, CRT table generator |
 | `docs/` | Plan and task list |
