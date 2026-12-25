@@ -16,7 +16,7 @@ fusion is predicted to win.
 - [x] 1.4 CRT table generator (Python) that writes a C++ header
 - [x] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
 - [x] 1.6 Baselines: native DGEMM, `cublasGemmEx` INT8, HBM bandwidth
-- [ ] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
+- [x] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
 - [ ] 1.8 Check whether cuBLAS FP64 emulation engages on A100
 - [ ] 1.9 Replace the assumed numbers in PLAN.md with measured ones
 
