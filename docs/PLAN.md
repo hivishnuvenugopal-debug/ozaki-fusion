@@ -21,7 +21,7 @@ it already exist, including on Ampere:
 | cuozaki (github.com/MechaFauna-ai/cuozaki) | Custom `mma.sync` kernel for sm_80 and newer | None; RTX 5090 only |
 | 26f_comp2 (github.com/dohun754/26f_comp2) | Reduction and CRT both inside the kernel | None; built for Turing (sm_75) |
 | EmuGEMM (arXiv 2606.25453) | Fused kernels for Hopper and Blackwell | None |
-| cuBLAS FP64 emulation | Ozaki-I, plus Ozaki-II from CUDA 13.4.2 | None found. The docs list 8.x as supported; fp64-emu reports it does not engage below Blackwell |
+| cuBLAS FP64 emulation | Ozaki-I, plus Ozaki-II from CUDA 13.4.2 | None found. Measured here: it runs on A100, but is slower than native at FP64 accuracy (see below) |
 
 **What this project adds:** a controlled A100 comparison of fused and unfused
 versions of the same pipeline, and a tested model of where fusion wins. The
@@ -33,33 +33,63 @@ papers and public repositories in December 2026.
 record. The kernel here is written independently with CUTLASS; the projects
 above are used only as references and benchmarks.
 
+## Measured A100 baselines
+
+A100-SXM4-80GB, CUDA 13.3. Raw data and job numbers are in `results/`.
+
+| Quantity | Measured |
+|---|---|
+| INT8 Tensor Core ceiling, no memory access | 617.8 TOPS (99% of the 623.7 TOPS peak) |
+| Memory bandwidth, read / write / copy | 1.81 / 1.86 / 1.71 TB/s |
+| Native DGEMM, n = 4096 to 16384 | 19.0 to 19.4 TFLOPS |
+| cuBLAS INT8 GEMM, best size (n = 12288) | 448 TOPS |
+| cuBLAS INT8 GEMM, A not contiguous in k | 68 TOPS, so residues must be stored contiguous in k |
+| cuBLAS FP64 emulation, 55 bits, n = 8192 | 11.2 TFLOPS, against 19.1 native |
+
+Two effects matter for the model:
+
+- At m = n = 8192, cuBLAS INT8 time extrapolated to k = 0 is 0.141 ms. Writing
+  the INT32 result at the measured bandwidth takes 0.145 ms. The output write is
+  therefore a visible fixed cost.
+- Without that fixed cost, cuBLAS runs at about 500 TOPS near k = 1024 and falls
+  to about 410 TOPS at k = 16384. Large runs also reach the 500 W power limit. A
+  model with one constant efficiency will not fit all k.
+
 ## Hypothesis (to be tested, not yet measured)
 
 Per modulus, fusion saves 8 bytes of memory traffic per output element (INT32
-write plus read). It loses if the custom multiply loop is less efficient than
+write plus read). It loses if the custom multiply loop is slower than the one in
 cuBLAS. Setting the two equal gives a crossover in the inner dimension k:
 
-    k* = 4 * P_int8 / (BW * (1/eff_fused - 1/eff_cublas))
+    k* = 4 / (BW * (1/P_fused - 1/P_cublas))
 
-Fusion should win for k < k*, whatever m and n are, once both are large. If the
-custom loop is at least as efficient as cuBLAS, fusion should always win. The
-formula ignores launch cost and L2 cache hits, which matter for small outputs.
+where P is the rate of the multiply loop in operations per second, without the
+output write. Fusion should win for k < k*, whatever m and n are, once both are
+large. If the custom loop is at least as fast as cuBLAS, fusion should always
+win. With the measured bandwidth and P_cublas = 500 TOPS, a custom loop at
+450 TOPS gives k* of about 9800, and one at 400 TOPS about 4400.
 
-Expected size of the effect, assuming 80% of INT8 peak and 85% of 2.0 TB/s HBM
-bandwidth:
+The formula ignores launch cost and L2 cache hits, which matter for small
+outputs, and the change of P with k described above.
 
-| n = k | INT8 GEMM | INT32 round trip | Share fusion can remove |
+Expected size of the effect, from the measured cuBLAS times and bandwidths, if
+the custom loop is as fast as cuBLAS:
+
+| n = k | cuBLAS INT8 GEMM | INT32 round trip | Share of GEMM + reduction that fusion can remove |
 |---|---|---|---|
-| 2048 | 0.034 ms | 0.020 ms | 36% |
-| 4096 | 0.275 ms | 0.079 ms | 22% |
-| 8192 | 2.20 ms | 0.32 ms | 13% |
-| 16384 | 17.6 ms | 1.26 ms | 7% |
+| 1024 | 0.023 ms | 0.005 ms | 18% |
+| 2048 | 0.066 ms | 0.018 ms | 23% |
+| 4096 | 0.343 ms | 0.073 ms | 19% |
+| 8192 | 2.55 ms | 0.29 ms | 11% |
+| 16384 | 20.8 ms | 1.17 ms | 5% |
 
-The share covers only the GEMM and reduction phases, so the end-to-end gain is
-smaller. The key experiment fixes m = n and sweeps k, as in the low-k trailing
-updates of LU and Cholesky. Native DGEMM may still be fastest at small k on
-A100; that is reported as well. The hard ceiling with 15 moduli is
-624/15 = 41.6 TFLOPS.
+The cuBLAS time already contains the INT32 write. The end-to-end gain will be
+smaller than this share. The key experiment fixes m = n and sweeps k, as in the
+low-k trailing updates of LU and Cholesky.
+
+Room against native DGEMM is limited. Dividing the cuBLAS INT8 rate by 16 moduli
+gives at most 16 TFLOPS at n = 2048, below native, and about 25 to 27 TFLOPS
+from n = 4096 up, before any other cost.
 
 Bits kept per operand at n=16384: 47.4 with 14 moduli, 51.2 with 15, 55.0 with
 16. The default is 16; 14 and 15 are the faster settings.

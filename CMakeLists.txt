@@ -87,6 +87,10 @@ target_link_libraries(ozgemm_bench INTERFACE
 add_executable(bench_baselines bench/bench_baselines.cu)
 target_link_libraries(bench_baselines PRIVATE ozgemm_bench CUDA::cublas)
 
+# Does the FP64 emulation built into cuBLAS run on this GPU?
+add_executable(bench_cublas_emulation bench/bench_cublas_emulation.cu)
+target_link_libraries(bench_cublas_emulation PRIVATE ozgemm_bench CUDA::cublas)
+
 # Ceiling of the INT8 Tensor Core instruction, without memory access.
 add_executable(bench_mma_peak bench/bench_mma_peak.cu)
 target_link_libraries(bench_mma_peak PRIVATE ozgemm_bench)

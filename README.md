@@ -1,8 +1,8 @@
 # FP64 matrix multiplication on INT8 Tensor Cores
 
 A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
-A100. **Work in progress:** the build, the toolchain check and the
-exact Python reference are in place; the GPU emulation is not implemented yet.
+A100. **Work in progress:** the exact Python reference, the benchmark harness
+and the A100 baselines are in place; the GPU emulation is not implemented yet.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 [docs/TASKS.md](docs/TASKS.md) for progress.

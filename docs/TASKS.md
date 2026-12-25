@@ -17,17 +17,17 @@ fusion is predicted to win.
 - [x] 1.5 Benchmark harness: warm-up, repetitions, median, CSV output with GPU model
 - [x] 1.6 Baselines: native DGEMM, `cublasGemmEx` INT8, HBM bandwidth
 - [x] 1.7 Inline-PTX `mma.sync` loop for the INT8 ceiling
-- [ ] 1.8 Check whether cuBLAS FP64 emulation engages on A100
-- [ ] 1.9 Replace the assumed numbers in PLAN.md with measured ones
+- [x] 1.8 Check whether cuBLAS FP64 emulation engages on A100
+- [x] 1.9 Replace the assumed numbers in PLAN.md with measured ones
 
-| Success measure | Target |
-|---|---|
-| Clean build and test run on Levante | One command each |
-| Reference vs exact integer product, N = 14 to 18 | 0 mismatches |
-| CRT tables: moduli pairwise coprime, inverses correct | Checked by a test |
-| Repeatability of baseline timings | Spread (interquartile range / median) within 3% at n >= 4096 |
-| `mma.sync` loop | At least 90% of 624 TOPS |
-| cuBLAS emulation on A100 | Clear yes or no, with evidence |
+| Success measure | Target | Result |
+|---|---|---|
+| Clean build and test run on Levante | One command each | `scripts/build.sh`, `slurm/test.sbatch` |
+| Reference vs exact integer product, N = 14 to 18 | 0 mismatches | 0 |
+| CRT tables: moduli pairwise coprime, inverses correct | Checked by a test | Yes |
+| Repeatability of baseline timings | Spread (interquartile range / median) within 3% at n >= 4096 | At most 1.6%; two GPUs within 0.6% |
+| `mma.sync` loop | At least 90% of 624 TOPS | 99% (617.8 TOPS) |
+| cuBLAS emulation on A100 | Clear yes or no, with evidence | Yes, it runs |
 
 ## Day 2: complete DGEMM on the cuBLAS backend
 
