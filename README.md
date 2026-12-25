@@ -33,14 +33,18 @@ scripts/build.sh
 
 The first run downloads CUTLASS (about 250 MB) and needs internet access.
 
-## Test
+## Test and benchmark
 
-The test needs an A100, so run it through Slurm from the same directory:
+Both need an A100. Submit from the project directory on Levante:
 
 ```bash
-source env/levante.sh && source env/local.sh
-srun -p gpu --gpus=1 --time=00:02:00 ctest --test-dir build --output-on-failure
+source env/local.sh
+sbatch --wait slurm/test.sbatch                      # any A100
+sbatch slurm/bench.sbatch ./build/<program> [args]   # 80 GB A100 only
 ```
+
+Benchmark output is stored in `results/<job id>/` with the commit, tool versions
+and GPU state. Jobs refuse to run if the build does not match the source.
 
 `toolchain_check` multiplies INT8 matrices with cuBLAS and with a CUTLASS
 kernel, and requires both to match a CPU result exactly.
@@ -52,5 +56,6 @@ kernel, and requires both to match a CPU result exactly.
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
 | `scripts/` | Copy to Levante, build |
+| `slurm/` | Test and benchmark jobs |
 | `tools/` | Toolchain check |
 | `docs/` | Plan and task list |

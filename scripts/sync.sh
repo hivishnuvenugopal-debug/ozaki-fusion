@@ -7,6 +7,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source env/local.sh
+
+# The remote copy has no git history, so record which commit it came from.
+# "-dirty-<hash>" marks uncommitted changes; final results must not carry it.
+# The hash covers the content of every source file, so two different sets of
+# uncommitted edits get different versions. Files deleted but still tracked are
+# skipped, which changes the hash as well.
+version="$(git rev-parse HEAD)"
+if [ -n "$(git status --porcelain)" ]; then
+  content="$(git ls-files -z --cached --others --exclude-standard |
+    { xargs -0 sha256sum 2>/dev/null || true; } | sha256sum | cut -c1-12)"
+  version="$version-dirty-$content"
+fi
+printf '%s\n' "$version" > SOURCE_VERSION
+
 rsync -az --exclude='.git/' --exclude='build*/' --exclude='results/' \
   ./ "${OZGEMM_REMOTE:?set OZGEMM_REMOTE in env/local.sh}/"
 echo "synced to $OZGEMM_REMOTE"

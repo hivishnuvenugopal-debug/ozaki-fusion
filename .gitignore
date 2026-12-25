@@ -7,3 +7,5 @@ __pycache__/
 third_party/
 # Personal paths and Slurm account
 env/local.sh
+# Written by scripts/sync.sh
+SOURCE_VERSION

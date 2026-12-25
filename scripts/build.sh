@@ -10,5 +10,10 @@ cd "$(dirname "$0")/.."
 source env/levante.sh
 
 BUILD_DIR="${BUILD_DIR:-build}"
+rm -f "$BUILD_DIR/BUILD_VERSION"
 cmake -S . -B "$BUILD_DIR" "$@"
 cmake --build "$BUILD_DIR" -j "${JOBS:-4}"
+
+# Remember which source version was built. Job scripts compare this with
+# SOURCE_VERSION. It is written last, so a failed build is never marked current.
+if [ -f SOURCE_VERSION ]; then cp SOURCE_VERSION "$BUILD_DIR/BUILD_VERSION"; fi
