@@ -39,15 +39,14 @@ Compared with two other Ozaki-II libraries on the same GPU and the same matrices
 
 | n | Native DGEMM | This library, `fused` | GEMMul8 | fp64-emu |
 |---|---|---|---|---|
-| 1024 | 15.5 | **10.2** | 8.2 | 4.8 |
-| 2048 | 17.9 | **18.9** | 14.5 | 10.6 |
-| 4096 | 18.7 | **25.2** | 19.7 | 16.8 |
-| 8192 | 19.1 | **29.4** | 22.7 | 21.2 |
-| 16384 | 19.1 | **31.4** | 23.4 | 23.1 |
+| 1024 | 15.6 | **10.2** | 8.2 | 4.8 |
+| 2048 | 17.7 | **18.8** | 14.4 | 10.6 |
+| 4096 | 18.4 | **25.1** | 19.7 | 16.8 |
+| 8192 | 18.9 | **29.5** | 22.5 | 21.1 |
+| 16384 | 19.0 | **32.2** | 23.3 | 23.0 |
 
-All three have the same error. These numbers were measured before the kernels were
-tuned per shape, which adds up to 3%. For fp64-emu one input was transposed
-beforehand, as in its published numbers. Settings and details:
+All three have the same error. For fp64-emu one input was transposed beforehand, as
+in its published numbers. Settings and details:
 [results/README.md](results/README.md).
 
 Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
@@ -60,9 +59,29 @@ Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
 | 8192 | 18.9 | 33.7 | 31.6 | 29.6 |
 | 16384 | 18.9 | 36.5 | 34.1 | 32.1 |
 
-16 moduli keep about 55 bits per entry at n = 16384, 14 keep about 47. For these
-shapes, the `fused` backend is faster than native DGEMM from n = 2048 on, but not at
-n = 1024. Accuracy depends on how widely the exponents are spread; a full study follows.
+For these shapes, the `fused` backend is faster than native DGEMM from n = 2048 on, but
+not at n = 1024.
+
+## Accuracy
+
+The emulation is not a drop-in replacement for every input. It scales whole rows of A
+and columns of B, so it loses small entries that stand next to large ones. Smallest
+number of moduli whose largest error is no larger than that of native DGEMM, for entries
+(uniform - 0.5) exp(phi normal) and k = 1024, 4096 and 16384:
+
+| Spread phi | 0 | 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 |
+|---|---|---|---|---|---|---|---|---|---|
+| Error relative to abs(A) abs(B) | 15 | 15 | 14 | 16 | 17 | 18 | 19 | 20 | none |
+| Error relative to the exact entry | 15 | 16 | 15 | 15 | 16 | 17 | 16 | 18 | 20 |
+
+- "none": not even the maximum of 20 moduli is enough.
+- The default of 16 moduli is enough up to phi = 1.5.
+- **Known failure:** the columns of A have very different sizes and the rows of B make
+  up for it. 16 moduli are enough for sizes spread over 10 bits, but from 30 bits on not
+  even 20 are. With 40 bits, 16 moduli give errors of 1.1e-07 relative to abs(A) abs(B),
+  where native DGEMM has 4.7e-16. The library does not detect such inputs.
+
+Details: [results/README.md](results/README.md).
 
 ## Use
 

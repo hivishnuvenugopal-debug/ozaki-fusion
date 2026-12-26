@@ -88,7 +88,7 @@ records 36 of them. Totals are always measured without profiling.
 - [x] Added: faster scaling, residues and reconstruction, because the comparison in 4.4
       showed that these steps were the weak point at small sizes
 - [x] 4.6 Square-size benchmark on the 80 GB `gpu` partition, n = 1024 to 16384
-- [ ] 4.7 Accuracy sweep: N = 13 to 18, phi = 0 to 4, including failing cases
+- [x] 4.7 Accuracy sweep: N = 13 to 18, phi = 0 to 4, including failing cases
 - [ ] 4.8 Plots: k sweep, throughput, accuracy, phase breakdown
 
 | Success measure | Target | Result |
@@ -98,7 +98,7 @@ records 36 of them. Totals are always measured without profiling.
 | End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested | 18.5 / 14.0, 24.9 / 19.1 and 29.6 / 22.5 TFLOPS at 2048, 4096, 8192: 30 to 32% faster |
 | End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x | 1.70x (32.1 against 18.9 TFLOPS) |
 | fp64-emu at n = 8192 | Within 10% of its published 19.62 TFLOPS, or the difference explained | 21.09 TFLOPS, 7.5% above. Native DGEMM is also 5.5% above the published value |
-| Accuracy limits | Smallest sufficient N stated for each phi | |
+| Accuracy limits | Smallest sufficient N stated for each phi | Error relative to abs(A) abs(B), for all k tested: 15 for phi = 0, 15 for phi = 0.5, 14 for phi = 1, 16 for phi = 1.5, 17 for phi = 2, 18 for phi = 2.5, 19 for phi = 3, 20 for phi = 3.5, none for phi = 4 |
 | Reproducibility | One command regenerates all plots from the CSV files | |
 
 ## Day 5: Blackwell prediction and write-up

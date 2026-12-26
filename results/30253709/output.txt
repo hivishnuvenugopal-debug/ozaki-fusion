@@ -1,0 +1,319 @@
+GEMMul8    a94ac1c3d3b0d0e03d9613be2689a93a4c8c9239
+fp64-emu   c5ec4af64f530d3dc3c7dd12281ebbec2fe98d29, PyTorch 2.16.0
+cuBLAS     /sw/spack-levante/cuda-13.3.0-mem3z7/targets/x86_64-linux/lib/libcublas.so.13.5.1.27
+compare    ozgemm/native  m=1024   n=1024   k=1024   N=0        15.6 TFLOPS     0.1377 ms  spread  0.3%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/native-256MiB m=1024   n=1024   k=1024   N=0       15.41 TFLOPS     0.1394 ms  spread  2.0%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/cublas  m=1024   n=1024   k=1024   N=16      7.458 TFLOPS     0.2879 ms  spread  2.2%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/unfused m=1024   n=1024   k=1024   N=16      7.815 TFLOPS     0.2748 ms  spread  0.8%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/fused   m=1024   n=1024   k=1024   N=14      10.98 TFLOPS     0.1956 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/fused   m=1024   n=1024   k=1024   N=15      10.73 TFLOPS     0.2001 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+compare    ozgemm/fused   m=1024   n=1024   k=1024   N=16      10.17 TFLOPS     0.2112 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+  ozgemm/native                    N=0  largest error 1.71e-16
+  ozgemm/native-256MiB             N=0  largest error 1.71e-16
+  ozgemm/cublas                    N=16 largest error 6.38e-18
+  ozgemm/unfused                   N=16 largest error 6.38e-18
+  ozgemm/fused                     N=14 largest error 1.37e-16
+  ozgemm/fused                     N=15 largest error 6.38e-18
+  ozgemm/fused                     N=16 largest error 6.38e-18
+compare    gemmul8/native m=1024   n=1024   k=1024   N=0       15.28 TFLOPS     0.1406 ms  spread  2.9%  reps 1000 1410 MHz  throttle: none
+compare    gemmul8/fast   m=1024   n=1024   k=1024   N=14      9.112 TFLOPS     0.2357 ms  spread  1.3%  reps 1000 1410 MHz  throttle: none
+compare    gemmul8/fast   m=1024   n=1024   k=1024   N=15        8.8 TFLOPS     0.2440 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+compare    gemmul8/fast   m=1024   n=1024   k=1024   N=16      8.153 TFLOPS     0.2634 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+compare    gemmul8/accurate m=1024   n=1024   k=1024   N=16      6.886 TFLOPS     0.3119 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+  gemmul8/native                   N=0  largest error 1.71e-16
+  gemmul8/fast                     N=14 largest error 1.37e-16
+  gemmul8/fast                     N=15 largest error 6.38e-18
+  gemmul8/fast                     N=16 largest error 6.38e-18
+  gemmul8/accurate                 N=16 largest error 6.38e-18
+compare    fp64emu/native m=1024   n=1024   k=1024   N=0       14.79 TFLOPS     0.1452 ms  spread  5.5%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/fused  m=1024   n=1024   k=1024   N=16      4.513 TFLOPS     0.4759 ms  spread  0.8%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/cublas m=1024   n=1024   k=1024   N=16      2.084 TFLOPS     1.0305 ms  spread  0.2%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/auto   m=1024   n=1024   k=1024   N=16      4.501 TFLOPS     0.4772 ms  spread  0.3%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/fused-transposed m=1024   n=1024   k=1024   N=16      4.759 TFLOPS     0.4512 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/cublas-transposed m=1024   n=1024   k=1024   N=16      4.381 TFLOPS     0.4902 ms  spread  0.3%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=1024   n=1024   k=1024   N=16      4.773 TFLOPS     0.4499 ms  spread  0.3%  reps 1000 1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=1024   n=1024   k=1024   N=15      5.701 TFLOPS     0.3767 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+  fp64emu/native                   N=0  largest error 1.71e-16
+  fp64emu/fused                    N=16 largest error 6.38e-18
+  fp64emu/cublas                   N=16 largest error 6.38e-18
+  fp64emu/auto                     N=16 largest error 6.38e-18
+  fp64emu/fused-transposed         N=16 largest error 6.38e-18
+  fp64emu/cublas-transposed        N=16 largest error 6.38e-18
+  fp64emu/auto-transposed          N=16 largest error 6.38e-18
+  fp64emu/auto-transposed          N=15 largest error 6.38e-18
+compare    ozgemm/native  m=2048   n=2048   k=2048   N=0       17.68 TFLOPS     0.9715 ms  spread  0.1%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/native-256MiB m=2048   n=2048   k=2048   N=0       17.67 TFLOPS     0.9722 ms  spread  0.3%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/cublas  m=2048   n=2048   k=2048   N=16      14.06 TFLOPS     1.2218 ms  spread  1.3%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/unfused m=2048   n=2048   k=2048   N=16      15.08 TFLOPS     1.1393 ms  spread  0.9%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/fused   m=2048   n=2048   k=2048   N=14      20.62 TFLOPS     0.8333 ms  spread  1.1%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/fused   m=2048   n=2048   k=2048   N=15      19.66 TFLOPS     0.8738 ms  spread  0.2%  reps 599  1380 MHz  throttle: power
+compare    ozgemm/fused   m=2048   n=2048   k=2048   N=16      18.79 TFLOPS     0.9142 ms  spread  0.2%  reps 599  1380 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 1.59e-16
+  ozgemm/native-256MiB             N=0  largest error 1.59e-16
+  ozgemm/cublas                    N=16 largest error 6.79e-18
+  ozgemm/unfused                   N=16 largest error 6.79e-18
+  ozgemm/fused                     N=14 largest error 3.11e-16
+  ozgemm/fused                     N=15 largest error 6.79e-18
+  ozgemm/fused                     N=16 largest error 6.79e-18
+compare    gemmul8/native m=2048   n=2048   k=2048   N=0       17.84 TFLOPS     0.9630 ms  spread  0.3%  reps 520  1410 MHz  throttle: none
+compare    gemmul8/fast   m=2048   n=2048   k=2048   N=14      16.19 TFLOPS     1.0611 ms  spread  0.6%  reps 520  1410 MHz  throttle: none
+compare    gemmul8/fast   m=2048   n=2048   k=2048   N=15      15.29 TFLOPS     1.1236 ms  spread  0.5%  reps 520  1410 MHz  throttle: none
+compare    gemmul8/fast   m=2048   n=2048   k=2048   N=16      14.44 TFLOPS     1.1894 ms  spread  0.8%  reps 520  1410 MHz  throttle: none
+compare    gemmul8/accurate m=2048   n=2048   k=2048   N=16      12.85 TFLOPS     1.3372 ms  spread  0.7%  reps 520  1410 MHz  throttle: none
+  gemmul8/native                   N=0  largest error 1.59e-16
+  gemmul8/fast                     N=14 largest error 3.11e-16
+  gemmul8/fast                     N=15 largest error 6.79e-18
+  gemmul8/fast                     N=16 largest error 6.79e-18
+  gemmul8/accurate                 N=16 largest error 6.79e-18
+compare    fp64emu/native m=2048   n=2048   k=2048   N=0       17.74 TFLOPS     0.9686 ms  spread  0.9%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/fused  m=2048   n=2048   k=2048   N=16      8.488 TFLOPS     2.0241 ms  spread  0.2%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/cublas m=2048   n=2048   k=2048   N=16      3.406 TFLOPS     5.0440 ms  spread  0.1%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/auto   m=2048   n=2048   k=2048   N=16      8.496 TFLOPS     2.0220 ms  spread  0.1%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/fused-transposed m=2048   n=2048   k=2048   N=16      8.674 TFLOPS     1.9805 ms  spread  0.1%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/cublas-transposed m=2048   n=2048   k=2048   N=16      10.62 TFLOPS     1.6175 ms  spread  0.2%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=2048   n=2048   k=2048   N=16      10.63 TFLOPS     1.6163 ms  spread  0.2%  reps 517  1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=2048   n=2048   k=2048   N=15      11.11 TFLOPS     1.5468 ms  spread  0.2%  reps 517  1410 MHz  throttle: none
+  fp64emu/native                   N=0  largest error 1.59e-16
+  fp64emu/fused                    N=16 largest error 6.79e-18
+  fp64emu/cublas                   N=16 largest error 6.79e-18
+  fp64emu/auto                     N=16 largest error 6.79e-18
+  fp64emu/fused-transposed         N=16 largest error 6.79e-18
+  fp64emu/cublas-transposed        N=16 largest error 6.79e-18
+  fp64emu/auto-transposed          N=16 largest error 6.79e-18
+  fp64emu/auto-transposed          N=15 largest error 6.79e-18
+compare    ozgemm/native  m=4096   n=4096   k=4096   N=0       18.44 TFLOPS     7.4530 ms  spread  0.7%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/native-256MiB m=4096   n=4096   k=4096   N=0       18.49 TFLOPS     7.4337 ms  spread  1.1%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/cublas  m=4096   n=4096   k=4096   N=16      19.14 TFLOPS     7.1812 ms  spread  1.0%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/unfused m=4096   n=4096   k=4096   N=16       21.7 TFLOPS     6.3346 ms  spread  0.3%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/fused   m=4096   n=4096   k=4096   N=14      28.22 TFLOPS     4.8706 ms  spread  0.2%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/fused   m=4096   n=4096   k=4096   N=15      26.56 TFLOPS     5.1745 ms  spread  0.1%  reps 103  1335 MHz  throttle: power
+compare    ozgemm/fused   m=4096   n=4096   k=4096   N=16      25.12 TFLOPS     5.4709 ms  spread  0.1%  reps 103  1335 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 1.94e-16
+  ozgemm/native-256MiB             N=0  largest error 1.94e-16
+  ozgemm/cublas                    N=16 largest error 3.22e-18
+  ozgemm/unfused                   N=16 largest error 3.22e-18
+  ozgemm/fused                     N=14 largest error 1.94e-16
+  ozgemm/fused                     N=15 largest error 3.22e-18
+  ozgemm/fused                     N=16 largest error 3.22e-18
+compare    gemmul8/native m=4096   n=4096   k=4096   N=0       18.83 TFLOPS     7.2987 ms  spread  0.5%  reps 81   1365 MHz  throttle: power
+compare    gemmul8/fast   m=4096   n=4096   k=4096   N=14      22.24 TFLOPS     6.1794 ms  spread  0.5%  reps 81   1365 MHz  throttle: power
+compare    gemmul8/fast   m=4096   n=4096   k=4096   N=15      20.93 TFLOPS     6.5659 ms  spread  0.5%  reps 81   1365 MHz  throttle: power
+compare    gemmul8/fast   m=4096   n=4096   k=4096   N=16      19.71 TFLOPS     6.9718 ms  spread  0.8%  reps 81   1365 MHz  throttle: power
+compare    gemmul8/accurate m=4096   n=4096   k=4096   N=16      18.03 TFLOPS     7.6240 ms  spread  0.7%  reps 81   1365 MHz  throttle: power
+  gemmul8/native                   N=0  largest error 1.94e-16
+  gemmul8/fast                     N=14 largest error 1.94e-16
+  gemmul8/fast                     N=15 largest error 3.22e-18
+  gemmul8/fast                     N=16 largest error 3.22e-18
+  gemmul8/accurate                 N=16 largest error 3.22e-18
+compare    fp64emu/native m=4096   n=4096   k=4096   N=0       19.22 TFLOPS     7.1504 ms  spread  1.1%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/fused  m=4096   n=4096   k=4096   N=16      13.16 TFLOPS    10.4418 ms  spread  1.0%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/cublas m=4096   n=4096   k=4096   N=16      3.883 TFLOPS    35.3920 ms  spread  1.1%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/auto   m=4096   n=4096   k=4096   N=16      13.17 TFLOPS    10.4375 ms  spread  1.0%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/fused-transposed m=4096   n=4096   k=4096   N=16      13.35 TFLOPS    10.2919 ms  spread  1.0%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/cublas-transposed m=4096   n=4096   k=4096   N=16      16.82 TFLOPS     8.1703 ms  spread  0.1%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/auto-transposed m=4096   n=4096   k=4096   N=16      16.83 TFLOPS     8.1683 ms  spread  0.1%  reps 70   1395 MHz  throttle: power
+compare    fp64emu/auto-transposed m=4096   n=4096   k=4096   N=15      17.78 TFLOPS     7.7300 ms  spread  0.1%  reps 70   1395 MHz  throttle: power
+  fp64emu/native                   N=0  largest error 1.94e-16
+  fp64emu/fused                    N=16 largest error 3.22e-18
+  fp64emu/cublas                   N=16 largest error 3.22e-18
+  fp64emu/auto                     N=16 largest error 3.22e-18
+  fp64emu/fused-transposed         N=16 largest error 3.22e-18
+  fp64emu/cublas-transposed        N=16 largest error 3.22e-18
+  fp64emu/auto-transposed          N=16 largest error 3.22e-18
+  fp64emu/auto-transposed          N=15 largest error 3.22e-18
+compare    ozgemm/native  m=8192   n=8192   k=8192   N=0       18.94 TFLOPS    58.0387 ms  spread  0.1%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/native-256MiB m=8192   n=8192   k=8192   N=0       18.83 TFLOPS    58.3970 ms  spread  0.9%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/cublas  m=8192   n=8192   k=8192   N=16      22.65 TFLOPS    48.5506 ms  spread  2.0%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/unfused m=8192   n=8192   k=8192   N=16      26.87 TFLOPS    40.9174 ms  spread  1.4%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=8192   N=14      33.53 TFLOPS    32.7910 ms  spread  1.0%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=8192   N=15      31.34 TFLOPS    35.0799 ms  spread  0.2%  reps 16   1335 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=8192   N=16      29.49 TFLOPS    37.2821 ms  spread  0.2%  reps 16   1335 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 1.70e-16
+  ozgemm/native-256MiB             N=0  largest error 1.70e-16
+  ozgemm/cublas                    N=16 largest error 3.07e-18
+  ozgemm/unfused                   N=16 largest error 3.07e-18
+  ozgemm/fused                     N=14 largest error 2.65e-16
+  ozgemm/fused                     N=15 largest error 3.07e-18
+  ozgemm/fused                     N=16 largest error 3.07e-18
+compare    gemmul8/native m=8192   n=8192   k=8192   N=0       18.74 TFLOPS    58.6606 ms  spread  0.7%  reps 12   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=8192   N=14      25.75 TFLOPS    42.7034 ms  spread  0.8%  reps 12   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=8192   N=15      24.01 TFLOPS    45.7928 ms  spread  0.2%  reps 12   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=8192   N=16      22.53 TFLOPS    48.8124 ms  spread  0.2%  reps 12   1365 MHz  throttle: power
+compare    gemmul8/accurate m=8192   n=8192   k=8192   N=16      20.92 TFLOPS    52.5702 ms  spread  0.4%  reps 12   1365 MHz  throttle: power
+  gemmul8/native                   N=0  largest error 1.70e-16
+  gemmul8/fast                     N=14 largest error 2.65e-16
+  gemmul8/fast                     N=15 largest error 3.07e-18
+  gemmul8/fast                     N=16 largest error 3.07e-18
+  gemmul8/accurate                 N=16 largest error 3.07e-18
+compare    fp64emu/native m=8192   n=8192   k=8192   N=0       18.98 TFLOPS    57.9379 ms  spread  1.6%  reps 11   1380 MHz  throttle: power
+compare    fp64emu/fused  m=8192   n=8192   k=8192   N=16       16.6 TFLOPS    66.2254 ms  spread  1.3%  reps 11   1380 MHz  throttle: power
+compare    fp64emu/cublas m=8192   n=8192   k=8192   N=16      4.077 TFLOPS   269.6839 ms  spread  0.3%  reps 11   1410 MHz  throttle: none
+compare    fp64emu/auto   m=8192   n=8192   k=8192   N=16      16.79 TFLOPS    65.4689 ms  spread  0.7%  reps 11   1395 MHz  throttle: power
+compare    fp64emu/fused-transposed m=8192   n=8192   k=8192   N=16      16.96 TFLOPS    64.8398 ms  spread  1.7%  reps 11   1365 MHz  throttle: power
+compare    fp64emu/cublas-transposed m=8192   n=8192   k=8192   N=16      21.31 TFLOPS    51.6030 ms  spread  1.0%  reps 11   1350 MHz  throttle: power
+compare    fp64emu/auto-transposed m=8192   n=8192   k=8192   N=16      21.11 TFLOPS    52.0792 ms  spread  0.7%  reps 11   1350 MHz  throttle: power
+compare    fp64emu/auto-transposed m=8192   n=8192   k=8192   N=15      22.42 TFLOPS    49.0367 ms  spread  0.6%  reps 11   1365 MHz  throttle: power
+  fp64emu/native                   N=0  largest error 1.70e-16
+  fp64emu/fused                    N=16 largest error 3.07e-18
+  fp64emu/cublas                   N=16 largest error 3.07e-18
+  fp64emu/auto                     N=16 largest error 3.07e-18
+  fp64emu/fused-transposed         N=16 largest error 3.07e-18
+  fp64emu/cublas-transposed        N=16 largest error 3.07e-18
+  fp64emu/auto-transposed          N=16 largest error 3.07e-18
+  fp64emu/auto-transposed          N=15 largest error 3.07e-18
+compare    ozgemm/native  m=16384  n=16384  k=16384  N=0       18.98 TFLOPS   463.4931 ms  spread  0.2%  reps 10   1365 MHz  throttle: power
+compare    ozgemm/native-256MiB m=16384  n=16384  k=16384  N=0          19 TFLOPS   462.8549 ms  spread  0.1%  reps 10   1365 MHz  throttle: power
+compare    ozgemm/cublas  m=16384  n=16384  k=16384  N=16      23.82 TFLOPS   369.2841 ms  spread  0.5%  reps 10   1335 MHz  throttle: power
+compare    ozgemm/unfused m=16384  n=16384  k=16384  N=16      30.75 TFLOPS   286.0160 ms  spread  0.4%  reps 10   1320 MHz  throttle: power
+compare    ozgemm/fused   m=16384  n=16384  k=16384  N=14      36.64 TFLOPS   240.0692 ms  spread  0.3%  reps 10   1320 MHz  throttle: power
+compare    ozgemm/fused   m=16384  n=16384  k=16384  N=15      34.36 TFLOPS   256.0294 ms  spread  0.4%  reps 10   1320 MHz  throttle: power
+compare    ozgemm/fused   m=16384  n=16384  k=16384  N=16      32.24 TFLOPS   272.7925 ms  spread  0.4%  reps 10   1320 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 2.25e-16
+  ozgemm/native-256MiB             N=0  largest error 2.25e-16
+  ozgemm/cublas                    N=16 largest error 2.95e-18
+  ozgemm/unfused                   N=16 largest error 2.95e-18
+  ozgemm/fused                     N=14 largest error 2.58e-16
+  ozgemm/fused                     N=15 largest error 2.95e-18
+  ozgemm/fused                     N=16 largest error 2.95e-18
+compare    gemmul8/native m=16384  n=16384  k=16384  N=0          19 TFLOPS   463.0452 ms  spread  0.1%  reps 10   1380 MHz  throttle: power
+compare    gemmul8/fast   m=16384  n=16384  k=16384  N=14      26.56 TFLOPS   331.1627 ms  spread  0.1%  reps 10   1350 MHz  throttle: power
+compare    gemmul8/fast   m=16384  n=16384  k=16384  N=15      24.85 TFLOPS   354.0103 ms  spread  0.1%  reps 10   1350 MHz  throttle: power
+compare    gemmul8/fast   m=16384  n=16384  k=16384  N=16      23.33 TFLOPS   377.1029 ms  spread  0.1%  reps 10   1350 MHz  throttle: power
+compare    gemmul8/accurate m=16384  n=16384  k=16384  N=16      21.81 TFLOPS   403.3218 ms  spread  0.1%  reps 10   1350 MHz  throttle: power
+  gemmul8/native                   N=0  largest error 2.25e-16
+  gemmul8/fast                     N=14 largest error 2.58e-16
+  gemmul8/fast                     N=15 largest error 2.95e-18
+  gemmul8/fast                     N=16 largest error 2.95e-18
+  gemmul8/accurate                 N=16 largest error 2.95e-18
+compare    fp64emu/native m=16384  n=16384  k=16384  N=0       19.04 TFLOPS   462.0532 ms  spread  0.3%  reps 10   1365 MHz  throttle: power
+compare    fp64emu/fused  m=16384  n=16384  k=16384  N=16      19.09 TFLOPS   460.8053 ms  spread  0.3%  reps 10   1410 MHz  throttle: none
+compare    fp64emu/fused-transposed m=16384  n=16384  k=16384  N=16      19.18 TFLOPS   458.6442 ms  spread  0.4%  reps 10   1410 MHz  throttle: none
+compare    fp64emu/cublas-transposed m=16384  n=16384  k=16384  N=16      23.02 TFLOPS   382.1210 ms  spread  0.4%  reps 10   1335 MHz  throttle: power
+compare    fp64emu/auto-transposed m=16384  n=16384  k=16384  N=16      23.03 TFLOPS   381.9918 ms  spread  0.3%  reps 10   1335 MHz  throttle: power
+compare    fp64emu/auto-transposed m=16384  n=16384  k=16384  N=15      24.48 TFLOPS   359.2939 ms  spread  0.7%  reps 10   1335 MHz  throttle: power
+  fp64emu/native                   N=0  largest error 2.25e-16
+  fp64emu/fused                    N=16 largest error 2.95e-18
+  fp64emu/fused-transposed         N=16 largest error 2.95e-18
+  fp64emu/cublas-transposed        N=16 largest error 2.95e-18
+  fp64emu/auto-transposed          N=16 largest error 2.95e-18
+  fp64emu/auto-transposed          N=15 largest error 1.13e-17
+compare    ozgemm/native  m=8192   n=8192   k=256    N=0       16.75 TFLOPS     2.0514 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/native-256MiB m=8192   n=8192   k=256    N=0       16.74 TFLOPS     2.0523 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/cublas  m=8192   n=8192   k=256    N=16      4.344 TFLOPS     7.9104 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/unfused m=8192   n=8192   k=256    N=16      4.406 TFLOPS     7.7992 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/fused   m=8192   n=8192   k=256    N=14      9.392 TFLOPS     3.6586 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/fused   m=8192   n=8192   k=256    N=15      8.964 TFLOPS     3.8332 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    ozgemm/fused   m=8192   n=8192   k=256    N=16      8.575 TFLOPS     4.0069 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+  ozgemm/native                    N=0  largest error 2.64e-16
+  ozgemm/native-256MiB             N=0  largest error 2.64e-16
+  ozgemm/cublas                    N=16 largest error 1.48e-17
+  ozgemm/unfused                   N=16 largest error 1.48e-17
+  ozgemm/fused                     N=14 largest error 1.07e-16
+  ozgemm/fused                     N=15 largest error 1.48e-17
+  ozgemm/fused                     N=16 largest error 1.48e-17
+compare    gemmul8/native m=8192   n=8192   k=256    N=0       16.73 TFLOPS     2.0534 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    gemmul8/fast   m=8192   n=8192   k=256    N=14      5.424 TFLOPS     6.3352 ms  spread  0.3%  reps 244  1410 MHz  throttle: none
+compare    gemmul8/fast   m=8192   n=8192   k=256    N=15      5.138 TFLOPS     6.6870 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    gemmul8/fast   m=8192   n=8192   k=256    N=16      4.859 TFLOPS     7.0717 ms  spread  0.3%  reps 244  1410 MHz  throttle: none
+compare    gemmul8/accurate m=8192   n=8192   k=256    N=16      4.407 TFLOPS     7.7966 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+  gemmul8/native                   N=0  largest error 2.64e-16
+  gemmul8/fast                     N=14 largest error 1.07e-16
+  gemmul8/fast                     N=15 largest error 1.48e-17
+  gemmul8/fast                     N=16 largest error 1.48e-17
+  gemmul8/accurate                 N=16 largest error 1.48e-17
+compare    fp64emu/native m=8192   n=8192   k=256    N=0       16.73 TFLOPS     2.0532 ms  spread  0.4%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/fused  m=8192   n=8192   k=256    N=16      3.033 TFLOPS    11.3303 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/cublas m=8192   n=8192   k=256    N=16      2.243 TFLOPS    15.3156 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/auto   m=8192   n=8192   k=256    N=16      3.033 TFLOPS    11.3288 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/fused-transposed m=8192   n=8192   k=256    N=16      3.035 TFLOPS    11.3225 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/cublas-transposed m=8192   n=8192   k=256    N=16      3.528 TFLOPS     9.7405 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=8192   n=8192   k=256    N=16      3.528 TFLOPS     9.7403 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=8192   n=8192   k=256    N=15      3.749 TFLOPS     9.1640 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+  fp64emu/native                   N=0  largest error 2.64e-16
+  fp64emu/fused                    N=16 largest error 1.48e-17
+  fp64emu/cublas                   N=16 largest error 1.48e-17
+  fp64emu/auto                     N=16 largest error 1.48e-17
+  fp64emu/fused-transposed         N=16 largest error 1.48e-17
+  fp64emu/cublas-transposed        N=16 largest error 1.48e-17
+  fp64emu/auto-transposed          N=16 largest error 1.48e-17
+  fp64emu/auto-transposed          N=15 largest error 1.48e-17
+compare    ozgemm/native  m=8192   n=8192   k=1024   N=0       18.48 TFLOPS     7.4389 ms  spread  0.2%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/native-256MiB m=8192   n=8192   k=1024   N=0       18.47 TFLOPS     7.4403 ms  spread  0.2%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/cublas  m=8192   n=8192   k=1024   N=16      11.95 TFLOPS    11.5013 ms  spread  0.2%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/unfused m=8192   n=8192   k=1024   N=16      12.83 TFLOPS    10.7112 ms  spread  0.1%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=1024   N=14      21.61 TFLOPS     6.3607 ms  spread  0.1%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=1024   N=15      20.46 TFLOPS     6.7160 ms  spread  0.5%  reps 79   1365 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=1024   N=16      19.47 TFLOPS     7.0582 ms  spread  0.6%  reps 79   1365 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 2.06e-16
+  ozgemm/native-256MiB             N=0  largest error 2.06e-16
+  ozgemm/cublas                    N=16 largest error 7.05e-18
+  ozgemm/unfused                   N=16 largest error 7.05e-18
+  ozgemm/fused                     N=14 largest error 1.46e-16
+  ozgemm/fused                     N=15 largest error 7.05e-18
+  ozgemm/fused                     N=16 largest error 7.05e-18
+compare    gemmul8/native m=8192   n=8192   k=1024   N=0       18.67 TFLOPS     7.3613 ms  spread  0.0%  reps 68   1395 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=1024   N=14      14.57 TFLOPS     9.4303 ms  spread  0.2%  reps 68   1395 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=1024   N=15      13.74 TFLOPS    10.0059 ms  spread  0.2%  reps 68   1395 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=1024   N=16      12.97 TFLOPS    10.5937 ms  spread  0.1%  reps 68   1395 MHz  throttle: power
+compare    gemmul8/accurate m=8192   n=8192   k=1024   N=16      11.84 TFLOPS    11.6118 ms  spread  0.1%  reps 68   1395 MHz  throttle: power
+  gemmul8/native                   N=0  largest error 2.06e-16
+  gemmul8/fast                     N=14 largest error 1.46e-16
+  gemmul8/fast                     N=15 largest error 7.05e-18
+  gemmul8/fast                     N=16 largest error 7.05e-18
+  gemmul8/accurate                 N=16 largest error 7.05e-18
+compare    fp64emu/native m=8192   n=8192   k=1024   N=0       18.86 TFLOPS     7.2881 ms  spread  0.1%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/fused  m=8192   n=8192   k=1024   N=16      8.182 TFLOPS    16.7986 ms  spread  0.0%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/cublas m=8192   n=8192   k=1024   N=16      3.464 TFLOPS    39.6723 ms  spread  0.3%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/auto   m=8192   n=8192   k=1024   N=16      8.183 TFLOPS    16.7951 ms  spread  0.0%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/fused-transposed m=8192   n=8192   k=1024   N=16      8.213 TFLOPS    16.7350 ms  spread  0.0%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/cublas-transposed m=8192   n=8192   k=1024   N=16      10.17 TFLOPS    13.5181 ms  spread  0.1%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=8192   n=8192   k=1024   N=16      10.17 TFLOPS    13.5181 ms  spread  0.1%  reps 69   1410 MHz  throttle: none
+compare    fp64emu/auto-transposed m=8192   n=8192   k=1024   N=15      10.77 TFLOPS    12.7610 ms  spread  0.1%  reps 69   1410 MHz  throttle: none
+  fp64emu/native                   N=0  largest error 2.06e-16
+  fp64emu/fused                    N=16 largest error 7.05e-18
+  fp64emu/cublas                   N=16 largest error 7.05e-18
+  fp64emu/auto                     N=16 largest error 7.05e-18
+  fp64emu/fused-transposed         N=16 largest error 7.05e-18
+  fp64emu/cublas-transposed        N=16 largest error 7.05e-18
+  fp64emu/auto-transposed          N=16 largest error 7.05e-18
+  fp64emu/auto-transposed          N=15 largest error 7.05e-18
+compare    ozgemm/native  m=8192   n=8192   k=4096   N=0       18.85 TFLOPS    29.1622 ms  spread  1.0%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/native-256MiB m=8192   n=8192   k=4096   N=0       18.69 TFLOPS    29.4075 ms  spread  1.7%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/cublas  m=8192   n=8192   k=4096   N=16      20.41 TFLOPS    26.9339 ms  spread  1.9%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/unfused m=8192   n=8192   k=4096   N=16       23.3 TFLOPS    23.5986 ms  spread  0.9%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=4096   N=14      30.73 TFLOPS    17.8918 ms  spread  0.6%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=4096   N=15      28.87 TFLOPS    19.0412 ms  spread  0.5%  reps 28   1320 MHz  throttle: power
+compare    ozgemm/fused   m=8192   n=8192   k=4096   N=16      27.21 TFLOPS    20.2052 ms  spread  1.1%  reps 28   1320 MHz  throttle: power
+  ozgemm/native                    N=0  largest error 1.72e-16
+  ozgemm/native-256MiB             N=0  largest error 1.72e-16
+  ozgemm/cublas                    N=16 largest error 3.39e-18
+  ozgemm/unfused                   N=16 largest error 3.39e-18
+  ozgemm/fused                     N=14 largest error 1.84e-16
+  ozgemm/fused                     N=15 largest error 3.39e-18
+  ozgemm/fused                     N=16 largest error 3.39e-18
+compare    gemmul8/native m=8192   n=8192   k=4096   N=0       18.68 TFLOPS    29.4320 ms  spread  0.1%  reps 22   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=4096   N=14      23.62 TFLOPS    23.2774 ms  spread  0.4%  reps 22   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=4096   N=15      22.14 TFLOPS    24.8324 ms  spread  0.7%  reps 22   1365 MHz  throttle: power
+compare    gemmul8/fast   m=8192   n=8192   k=4096   N=16      20.78 TFLOPS    26.4514 ms  spread  0.6%  reps 22   1365 MHz  throttle: power
+compare    gemmul8/accurate m=8192   n=8192   k=4096   N=16      19.24 TFLOPS    28.5801 ms  spread  0.4%  reps 22   1365 MHz  throttle: power
+  gemmul8/native                   N=0  largest error 1.72e-16
+  gemmul8/fast                     N=14 largest error 1.84e-16
+  gemmul8/fast                     N=15 largest error 3.39e-18
+  gemmul8/fast                     N=16 largest error 3.39e-18
+  gemmul8/accurate                 N=16 largest error 3.39e-18
+compare    fp64emu/native m=8192   n=8192   k=4096   N=0       19.22 TFLOPS    28.5963 ms  spread  0.8%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/fused  m=8192   n=8192   k=4096   N=16       14.4 TFLOPS    38.1743 ms  spread  1.0%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/cublas m=8192   n=8192   k=4096   N=16      3.971 TFLOPS   138.4564 ms  spread  0.5%  reps 18   1410 MHz  throttle: none
+compare    fp64emu/auto   m=8192   n=8192   k=4096   N=16      14.41 TFLOPS    38.1510 ms  spread  1.0%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/fused-transposed m=8192   n=8192   k=4096   N=16      14.53 TFLOPS    37.8365 ms  spread  2.3%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/cublas-transposed m=8192   n=8192   k=4096   N=16       18.6 TFLOPS    29.5540 ms  spread  1.2%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/auto-transposed m=8192   n=8192   k=4096   N=16      18.49 TFLOPS    29.7287 ms  spread  0.5%  reps 18   1365 MHz  throttle: power
+compare    fp64emu/auto-transposed m=8192   n=8192   k=4096   N=15      19.61 TFLOPS    28.0409 ms  spread  0.3%  reps 18   1365 MHz  throttle: power
+  fp64emu/native                   N=0  largest error 1.72e-16
+  fp64emu/fused                    N=16 largest error 3.39e-18
+  fp64emu/cublas                   N=16 largest error 3.39e-18
+  fp64emu/auto                     N=16 largest error 3.39e-18
+  fp64emu/fused-transposed         N=16 largest error 3.39e-18
+  fp64emu/cublas-transposed        N=16 largest error 3.39e-18
+  fp64emu/auto-transposed          N=16 largest error 3.39e-18
+  fp64emu/auto-transposed          N=15 largest error 3.39e-18

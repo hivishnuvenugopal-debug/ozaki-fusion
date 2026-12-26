@@ -27,28 +27,30 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30253383 | The same on 12 further shapes, to judge the final selection |
 | 30253384 | `bench_dgemm`, 16 moduli, with a sweep over k. `@128x128x64-p5-s8` means that this variant was used for all shapes, as before the tuning |
 | 30253385 | `bench_dgemm`, 14 and 15 moduli |
+| 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds |
+| 30253709 | `bench_compare` again with the tuned kernels |
 
 ## How does this library compare with GEMMul8 and fp64-emu?
 
 It is the fastest of the three at every size and inner dimension tried. Native DGEMM is
-still faster than all of them at n = 1024 and at k = 256. Rates in TFLOPS, job 30252801,
+still faster than all of them at n = 1024 and at k = 256. Rates in TFLOPS, job 30253709,
 m = n; 16 moduli unless stated otherwise:
 
 | Variant | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
 |---|---|---|---|---|---|---|---|---|
-| Native DGEMM | 15.5 | 17.9 | 18.7 | 19.1 | 19.1 | 16.8 | 18.7 | 18.9 |
-| This library, `fused` | 10.2 | 18.9 | 25.2 | 29.4 | 31.4 | 8.5 | 19.3 | 27.3 |
-| GEMMul8, fast mode | 8.2 | 14.5 | 19.7 | 22.7 | 23.4 | 4.9 | 13.0 | 20.8 |
-| fp64-emu, A transposed beforehand | 4.8 | 10.6 | 16.8 | 21.2 | 23.1 | 3.5 | 10.2 | 18.5 |
+| Native DGEMM | 15.6 | 17.7 | 18.4 | 18.9 | 19.0 | 16.7 | 18.5 | 18.9 |
+| This library, `fused` | 10.2 | 18.8 | 25.1 | 29.5 | 32.2 | 8.6 | 19.5 | 27.2 |
+| GEMMul8, fast mode | 8.2 | 14.4 | 19.7 | 22.5 | 23.3 | 4.9 | 13.0 | 20.8 |
+| fp64-emu, A transposed beforehand | 4.8 | 10.6 | 16.8 | 21.1 | 23.0 | 3.5 | 10.2 | 18.5 |
 | fp64-emu, standard layout | 4.5 | 8.5 | 13.2 | 16.8 | 19.1 | 3.0 | 8.2 | 14.4 |
-| This library, `fused`, 14 moduli | 11.0 | 20.7 | 28.3 | 33.3 | 36.0 | 9.3 | 21.5 | 30.8 |
-| GEMMul8, fast mode, 14 moduli | 9.2 | 16.2 | 22.3 | 25.8 | 26.7 | 5.4 | 14.6 | 23.7 |
+| This library, `fused`, 14 moduli | 11.0 | 20.6 | 28.2 | 33.5 | 36.6 | 9.4 | 21.6 | 30.7 |
+| GEMMul8, fast mode, 14 moduli | 9.1 | 16.2 | 22.2 | 25.7 | 26.6 | 5.4 | 14.6 | 23.6 |
 
 - All variants use the same input memory, cuBLAS 13.3 and timing code. fp64-emu
   chooses its path itself, except for the standard layout at n = 16384 (see below).
 - GEMMul8 runs in the mode its authors recommend for most cases, with the cuBLAS
   workspace they recommend. They suggest 14 or 15 moduli.
-- **This library was improved twice after the first comparison**; the other two were
+- **This library was improved three times after the first comparison**; the other two were
   not changed. Rates of `fused` for the square sizes:
 
   | Job | n = 1024 | 2048 | 4096 | 8192 | 16384 |
@@ -56,14 +58,15 @@ m = n; 16 moduli unless stated otherwise:
   | 30252157, first comparison | 4.3 | 11.1 | 20.2 | 26.1 | 29.2 |
   | 30252457, faster steps around the products | 6.5 | 15.2 | 23.7 | 28.8 | 31.2 |
   | 30252801, one launch for all moduli | 10.2 | 18.9 | 25.2 | 29.4 | 31.4 |
+  | 30253709, kernel variant chosen for the shape | 10.2 | 18.8 | 25.1 | 29.5 | 32.2 |
 
-  GEMMul8 was faster at n = 1024 in the first two, and at n = 2048 in the first. Both
+  GEMMul8 was faster at n = 1024 in the first two, and at n = 2048 in the first. The
   changes are described below.
 - **Accuracy.** With 16 moduli, all three libraries have the same error in every
   shape, and so do this library and GEMMul8 with 14 or 15. fp64-emu with 15 has a
   larger error at n = 16384 (1.1e-17 against 3.0e-18). Largest error of 256 sampled entries, relative to |A| |B|, over all
-  shapes: native 2.6e-16, 14 moduli 3.1e-16, 15 and 16 moduli 1.5e-17. This is for
-  uniform random entries; entries with widely spread exponents are a separate study.
+  shapes: native 2.6e-16, 14 moduli 3.1e-16, 15 and 16 moduli 1.5e-17. These
+  entries, uniform - 0.5, are the easiest case; see the next section.
 
 **fp64-emu with each path pinned**, in TFLOPS, 16 moduli (job 30252157):
 
@@ -93,6 +96,67 @@ m = n; 16 moduli unless stated otherwise:
 GEMMul8 publishes 24.5 TFLOPS at n = 16384 with 14 moduli; here it reaches 26.3.
 Neither library runs below its published speed, so the comparison does not put them
 at a disadvantage.
+
+## When is the emulation as accurate as native DGEMM?
+
+It depends on how widely the exponents of the entries are spread, and on what the error
+is compared with. Job 30253708: m = n = 1024, all entries checked against a reference in
+twice the working precision, 10 random seeds. A number of moduli is sufficient if its
+largest error is not larger than the largest error of native DGEMM.
+
+Entries (uniform - 0.5) exp(phi normal), as in the papers. Smallest sufficient number of
+moduli for k = 1024 / 4096 / 16384:
+
+| Error relative to | phi = 0 | 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 |
+|---|---|---|---|---|---|---|---|---|---|
+| exact entry | 15 / 15 / 14 | 15 / 16 / 15 | 15 / 15 / 14 | 15 / 15 / 15 | 16 / 16 / 16 | 16 / 17 / 16 | 16 / 16 / 16 | 18 / 17 / 17 | 20 / 18 / 17 |
+| abs(A) abs(B) | 14 / 14 / 15 | 14 / 14 / 15 | 14 / 14 / 14 | 16 / 15 / 15 | 17 / 16 / 16 | 18 / 17 / 17 | 19 / 18 / 18 | 20 / 20 / 19 | none / none / 20 |
+| norm of the row of A times norm of the column of B | 14 / 14 / 15 | 14 / 14 / 15 | 14 / 14 / 14 | 14 / 14 / 13 | 14 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 |
+
+- **Measured by norms, 15 moduli are enough** for all these inputs. This is what the scheme
+  promises: it scales each row of A and column of B by its norm.
+- **Measured by abs(A) abs(B), the limit moves up by about one modulus for every 0.5 of
+  phi.** Native DGEMM keeps every product to 53 bits, however small. The emulation cuts
+  off the same absolute amount everywhere, which hurts entries of C that are sums of
+  small products only.
+- The error relative to the exact entry depends on the few entries where the sum happens
+  to cancel, so its limits vary by one modulus from case to case.
+- "none" means that the maximum of 20 moduli was not enough.
+- phi = 0 looks better than it should. All its entries are multiples of 2^-53, so from 15
+  moduli on nothing is cut off at all. This holds for the speed comparison above too.
+  Entries of real data are not on such a grid; phi = 0.5 is closer to them.
+
+Largest error relative to abs(A) abs(B), k = 16384:
+
+| phi | Native | 14 moduli | 15 | 16 | 17 | 18 | 20 |
+|---|---|---|---|---|---|---|---|
+| 0 | 3.2e-16 | 3.4e-16 | 3.5e-18 | 3.5e-18 | 3.5e-18 | 3.5e-18 | 3.5e-18 |
+| 0.5 | 4.7e-16 | 6.6e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
+| 1 | 3.0e-15 | 1.2e-15 | 6.9e-17 | 2.2e-17 | 2.2e-17 | 2.2e-17 | 2.2e-17 |
+| 2 | 1.5e-14 | 5.1e-13 | 4.1e-14 | 3.3e-15 | 2.4e-16 | 1.1e-16 | 1.1e-16 |
+| 3 | 1.9e-14 | 5.4e-10 | 2.8e-11 | 2.5e-12 | 1.2e-13 | 5.8e-15 | 1.1e-16 |
+| 4 | 2.1e-14 | 2.2e-07 | 9.0e-09 | 4.9e-10 | 4.5e-11 | 3.5e-12 | 2.0e-14 |
+
+**An input for which the emulation fails.** Entries as for phi = 0.5, but column l of A
+is multiplied by 2^g and row l of B by 2^-g, with random g spread over the given number
+of bits. The exact product and native DGEMM do not change at all. Largest error relative
+to abs(A) abs(B), k = 16384:
+
+| Spread in bits | Native | 14 moduli | 15 | 16 | 17 | 18 | 20 |
+|---|---|---|---|---|---|---|---|
+| 0 | 4.7e-16 | 6.6e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
+| 10 | 4.7e-16 | 5.0e-14 | 3.2e-15 | 3.8e-16 | 2.4e-17 | 5.7e-18 | 5.5e-18 |
+| 20 | 4.7e-16 | 3.8e-11 | 2.3e-12 | 1.5e-13 | 9.4e-15 | 1.1e-15 | 7.4e-18 |
+| 30 | 4.7e-16 | 2.3e-08 | 2.0e-09 | 1.2e-10 | 7.6e-12 | 5.4e-13 | 3.8e-15 |
+| 40 | 4.7e-16 | 1.7e-05 | 1.3e-06 | 1.1e-07 | 6.7e-09 | 4.2e-10 | 3.6e-12 |
+
+Each modulus adds about 4 bits, and each bit of spread costs almost one. 16 moduli are
+enough for 10 bits, 19 for 20 bits, and for 30 bits or more no available number is.
+Relative to the exact entry it is one modulus more. With 40 bits and 16 moduli, the error
+of the worst entry is 43 times the entry itself. Such inputs would have to be rescaled
+before the call. The library does not detect them.
+
+All numbers: `python3 scripts/summarize_accuracy.py results/30253708/accuracy_sweep.csv`.
 
 ## How much faster are the steps around the products?
 
