@@ -17,17 +17,38 @@ namespace {
 
 constexpr int kThreads = 256;  // threads per block, 8 warps
 
+// Entries that a thread loads before it uses the first one. The GPU continues after
+// a load until its result is needed, so loads in a row wait for memory together.
+constexpr int kBatch = 8;
+
 constexpr int div_up(int a, int b) { return a / b + (a % b != 0); }
 
 // ---- Step 1: exponents and norms ----------------------------------------------------
 //
-// Both are reductions along k for every vector: first the maximum, then a sum.
-// Vectors are cut into chunks that are reduced independently, because one thread
-// per vector would leave most of the GPU idle. A small second kernel joins the
-// chunks.
+// The shift of a vector follows from its norm. Normally one pass over the matrix is
+// enough: it finds the largest magnitude, which reveals NaN and Inf, and adds up
+// the squares. For very large or very small entries the squares would overflow or
+// vanish. Then a slower way is used, with one pass for the exponent and a second
+// one for the squares relative to it.
+//
+// All of these are reductions along k for every vector. Vectors are cut into
+// chunks that are reduced independently, because one thread per vector would leave
+// most of the GPU idle. A small second kernel joins the chunks.
 
-constexpr int kRowChunk = 256;     // entries per thread for rows of A
+constexpr int kMaxRowChunk = 256;   // entries per thread for rows of A
+constexpr int kMinRowChunk = 16;
 constexpr int kColumnChunk = 4096;  // entries per block for columns of B
+
+// Entries of a row that one thread adds up. Long chunks need fewer blocks and less
+// work in the second kernel. But a small matrix would then be covered by a few
+// blocks, on a few of the 108 processors (SMs) of the GPU. So shorten the chunks
+// until there are about 512 blocks.
+int row_chunk(int count, int k) {
+  const size_t entries = size_t(count) * k / (size_t(kThreads) * 512);
+  if (entries >= kMaxRowChunk) return kMaxRowChunk;
+  if (entries <= kMinRowChunk) return kMinRowChunk;
+  return static_cast<int>(entries) / kBatch * kBatch;
+}
 
 constexpr int kNoEntries = INT_MIN;  // exponent of a vector that is all zero
 
@@ -59,39 +80,70 @@ struct SquaredNorm {
   __device__ static Value join(Value a, Value b) { return __dadd_ru(a, b); }
 };
 
+// Largest exponent for which the plain squares are safe. Sums stay below
+// 2^17 * 2^802, and entries whose square vanishes are more than 2^100 times smaller
+// than the largest one, so rounding up accounts for them.
+constexpr int kMaxPlainExponent = 400;
+
+// Maximum and plain sum of squares in one pass. Scaling by a power of two does not
+// change any rounding, so the shifts are the same as with SquaredNorm.
+struct MaxAndNorm {
+  struct Value {
+    uint64_t largest;
+    double norm2;
+  };
+  __device__ static Value zero() { return {0, 0.0}; }
+  __device__ static Value map(double x, int) {
+    return {MaxMagnitude::map(x, 0), __dmul_ru(x, x)};
+  }
+  __device__ static Value join(Value a, Value b) {
+    return {MaxMagnitude::join(a.largest, b.largest), __dadd_ru(a.norm2, b.norm2)};
+  }
+};
+
+// Reduce the entries first, first + step, ... below `end` of a vector. Entries
+// beyond the end count as 0, which changes neither a maximum nor a sum.
+template <typename Op>
+__device__ typename Op::Value reduce_entries(const double* vector, int64_t entry_step,
+                                             int first, int end, int step, int e) {
+  auto acc = Op::zero();
+  for (int l = first; l < end; l += kBatch * step) {
+    double x[kBatch];
+#pragma unroll
+    for (int i = 0; i < kBatch; ++i) {
+      const int at = l + i * step;
+      x[i] = at < end ? vector[at * entry_step] : 0.0;
+    }
+#pragma unroll
+    for (int i = 0; i < kBatch; ++i) acc = Op::join(acc, Op::map(x[i], e));
+  }
+  return acc;
+}
+
 // Rows of A. Neighbouring threads take neighbouring rows, which are adjacent in
 // memory, and each thread walks along k.
 template <typename Op>
-__global__ void reduce_rows(Vectors x, const int32_t* exponent,
+__global__ void reduce_rows(Vectors x, int chunk, const int32_t* exponent,
                             typename Op::Value* partial) {
   const int v = blockIdx.x * blockDim.x + threadIdx.x;
   if (v >= x.count) return;
-  const int e = exponent ? exponent[v] : 0;
-  const int begin = blockIdx.y * kRowChunk;
-  const int end = min(x.k, begin + kRowChunk);
-  auto acc = Op::zero();
-  for (int l = begin; l < end; ++l) {
-    acc = Op::join(acc, Op::map(x.data[v + l * x.entry_step], e));
-  }
-  partial[size_t(blockIdx.y) * x.count + v] = acc;
+  const int begin = blockIdx.y * chunk;
+  partial[size_t(blockIdx.y) * x.count + v] =
+      reduce_entries<Op>(x.data + v, x.entry_step, begin, min(x.k, begin + chunk), 1,
+                         exponent ? exponent[v] : 0);
 }
 
 // Columns of B. All threads of a block share one column, whose entries are
 // adjacent in memory. Their results are then joined in pairs.
 template <typename Op>
-__global__ void reduce_columns(Vectors x, const int32_t* exponent,
+__global__ void reduce_columns(Vectors x, int chunk, const int32_t* exponent,
                                typename Op::Value* partial) {
   __shared__ typename Op::Value shared[kThreads];
   const int v = blockIdx.x;
-  const int e = exponent ? exponent[v] : 0;
-  const int begin = blockIdx.y * kColumnChunk;
-  const int end = min(x.k, begin + kColumnChunk);
-  const double* column = x.data + v * x.vector_step;
-  auto acc = Op::zero();
-  for (int l = begin + threadIdx.x; l < end; l += kThreads) {
-    acc = Op::join(acc, Op::map(column[l], e));
-  }
-  shared[threadIdx.x] = acc;
+  const int begin = blockIdx.y * chunk;
+  shared[threadIdx.x] = reduce_entries<Op>(
+      x.data + v * x.vector_step, 1, begin + threadIdx.x, min(x.k, begin + chunk),
+      kThreads, exponent ? exponent[v] : 0);
   for (int half = kThreads / 2; half > 0; half /= 2) {
     __syncthreads();
     if (threadIdx.x < half) {
@@ -102,32 +154,50 @@ __global__ void reduce_columns(Vectors x, const int32_t* exponent,
   if (threadIdx.x == 0) partial[size_t(blockIdx.y) * x.count + v] = shared[0];
 }
 
-int num_chunks(const Vectors& x) {
-  return div_up(x.k, x.vector_step == 1 ? kRowChunk : kColumnChunk);
+int chunk_size(const Vectors& x) {
+  return x.vector_step == 1 ? row_chunk(x.count, x.k) : kColumnChunk;
 }
+int num_chunks(const Vectors& x) { return div_up(x.k, chunk_size(x)); }
 
 template <typename Op>
 void launch_partial(const Vectors& x, const int32_t* exponent,
                     typename Op::Value* partial) {
+  const int chunk = chunk_size(x);
   if (x.vector_step == 1) {
     const dim3 grid(div_up(x.count, kThreads), num_chunks(x));
-    reduce_rows<Op><<<grid, kThreads>>>(x, exponent, partial);
+    reduce_rows<Op><<<grid, kThreads>>>(x, chunk, exponent, partial);
   } else {
     const dim3 grid(x.count, num_chunks(x));
-    reduce_columns<Op><<<grid, kThreads>>>(x, exponent, partial);
+    reduce_columns<Op><<<grid, kThreads>>>(x, chunk, exponent, partial);
   }
 }
 
+__global__ void join_norms(const MaxAndNorm::Value* partial, int count, int chunks,
+                           double limit, int32_t* shift, ScalingFlags* flags) {
+  const int v = blockIdx.x * blockDim.x + threadIdx.x;
+  if (v >= count) return;
+  auto total = MaxAndNorm::zero();
+  for (int c = 0; c < chunks; ++c) {
+    total = MaxAndNorm::join(total, partial[size_t(c) * count + v]);
+  }
+  if (total.largest == 0) {
+    shift[v] = 0;  // zero vector: any shift works, the reference uses 0
+    return;
+  }
+  // All threads that write a flag store the same value, so no atomic is needed.
+  if (total.largest >= 0x7FF0000000000000ull) flags->not_finite = 1;
+  if (abs(exponent_of(total.largest)) > kMaxPlainExponent) flags->extreme = 1;
+  shift[v] = shift_from_ratio(__ddiv_rd(limit, total.norm2), 0);
+}
+
 __global__ void join_exponents(const uint64_t* partial, int count, int chunks,
-                               int32_t* exponent, int32_t* flag) {
+                               int32_t* exponent) {
   const int v = blockIdx.x * blockDim.x + threadIdx.x;
   if (v >= count) return;
   uint64_t largest = 0;
   for (int c = 0; c < chunks; ++c) {
     largest = MaxMagnitude::join(largest, partial[size_t(c) * count + v]);
   }
-  // All threads that write store the same value, so no atomic is needed.
-  if (largest >= 0x7FF0000000000000ull) *flag = 1;
   exponent[v] = largest == 0 ? kNoEntries : exponent_of(largest);
 }
 
@@ -151,47 +221,56 @@ __global__ void join_shifts(const double* partial, const int32_t* exponent,
 
 struct ResidueConstants {
   int num_moduli;
-  double modulus[kMaxModuli];
-  double inverse[kMaxModuli];
+  ResidueModulus modulus[kMaxModuli];
 };
 
 // Each thread converts 8 entries that follow each other along k and writes them
-// as one 8-byte word per modulus. Groups of kWords threads cover 8 * kWords
-// consecutive entries of one vector.
-//   Rows of A:     kWords = 8. A warp covers 4 rows x 64 entries. It reads 4
-//                  adjacent doubles from each column (one sector) and writes 64
-//                  consecutive bytes per row (two sectors). This also transposes
-//                  A, so that k is contiguous in the output.
-//   Columns of B:  kWords = 32, one column per warp.
-template <int kWords>
+// as one 8-byte word per modulus. The threads of a warp cover kWarpVectors vectors,
+// and the 8 warps of a block together kBlockVectors.
+//   Rows of A:     a warp covers 4 rows x 64 entries, a block 16 rows x 128. A
+//                  warp reads 4 adjacent doubles from each column, one sector.
+//                  The block reads and writes whole cache lines of 128 bytes in
+//                  both directions: 16 doubles per column, 128 residues per row.
+//                  This also transposes A, so that k is contiguous in the output.
+//   Columns of B:  one column x 256 entries per warp, 8 columns per block.
+template <int kWarpVectors, int kBlockVectors, int kPieces>
 __global__ void residue_kernel(Vectors x, const int32_t* shift,
                                ResidueConstants constants, int8_t* out, int ld,
                                size_t stride) {
-  const int v = blockIdx.x * (kThreads / kWords) + threadIdx.x / kWords;
-  const int first = (blockIdx.y * kWords + threadIdx.x % kWords) * 8;
+  constexpr int kWarpWords = 32 / kWarpVectors;          // words along k
+  constexpr int kBlockWords = kThreads / kBlockVectors;
+  constexpr int kWarpsAcross = kBlockVectors / kWarpVectors;
+  const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+  const int v = blockIdx.x * kBlockVectors + warp % kWarpsAcross * kWarpVectors +
+                lane / kWarpWords;
+  const int first = (blockIdx.y * kBlockWords + warp / kWarpsAcross * kWarpWords +
+                     lane % kWarpWords) * 8;
   if (v >= x.count || first >= ld) return;
 
-  // The scaled entries stay in FP64. They can exceed the INT64 range.
+  // Load all entries before using the first one; see kBatch.
   double entry[8];
-  const int s = shift[v];
 #pragma unroll
   for (int i = 0; i < 8; ++i) {
     const int l = first + i;
     // Entries added to fill the leading dimension are 0.
-    entry[i] = l < x.k ? scale_entry(x.data[v * x.vector_step + l * x.entry_step], s)
-                       : 0.0;
+    entry[i] = l < x.k ? x.data[v * x.vector_step + l * x.entry_step] : 0.0;
   }
+  const int s = shift[v];
+  EntryPieces pieces[8];
+#pragma unroll
+  for (int i = 0; i < 8; ++i) pieces[i] = split_entry(times_pow2(entry[i], s));
+
   uint64_t* target = reinterpret_cast<uint64_t*>(out + size_t(v) * ld + first);
   for (int q = 0; q < constants.num_moduli; ++q) {
-    const double m = constants.modulus[q], inverse = constants.inverse[q];
-    uint64_t word = 0;
+    const ResidueModulus modulus = constants.modulus[q];
+    uint32_t word[2] = {0, 0};
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
-      const uint8_t r =
-          static_cast<uint8_t>(balanced_residue(entry[i], m, inverse));
-      word |= uint64_t{r} << (8 * i);  // little endian: entry 0 comes first
+      // Little endian: entry 0 comes first.
+      word[i / 4] |= uint32_t{balanced_residue<kPieces>(pieces[i], modulus)}
+                     << (8 * (i % 4));
     }
-    target[q * (stride / 8)] = word;
+    target[q * (stride / 8)] = uint64_t{word[1]} << 32 | word[0];
   }
 }
 
@@ -217,27 +296,45 @@ __global__ void reduce_kernel(const int32_t* p, uint8_t* r, size_t words,
 
 // ---- Steps 5 and 6: reconstruction ----------------------------------------------------------
 
-constexpr int kCrtColumns = 16;  // columns handled one after another by a block
+// A thread computes 4 neighbouring entries of a column. Their residues for one
+// modulus are 4 consecutive bytes, so one load fetches them together.
+constexpr int kCrtRows = 4;
 
-template <int L>
+template <int kNumModuli>
 __global__ void crt_kernel(const uint8_t* r, int ld, size_t stride, int m, int n,
-                           const int32_t* shift_a, const int32_t* shift_b,
-                           CrtTable table, double inverse_product, double alpha,
-                           double beta, double* c, int ldc) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= m) return;
-  const int s = shift_a[i];
-  const int begin = blockIdx.y * kCrtColumns;
-  const int end = min(n, begin + kCrtColumns);
+                           int columns, const int32_t* shift_a,
+                           const int32_t* shift_b, CrtTable table,
+                           double inverse_product, double alpha, double beta,
+                           double* c, int ldc) {
+  const int first = (blockIdx.x * blockDim.x + threadIdx.x) * kCrtRows;
+  if (first >= m) return;
+  int s[kCrtRows];
+#pragma unroll
+  for (int i = 0; i < kCrtRows; ++i) s[i] = first + i < m ? shift_a[first + i] : 0;
+
+  // A block handles several columns one after another.
+  const int begin = blockIdx.y * columns;
+  const int end = min(n, begin + columns);
   for (int j = begin; j < end; ++j) {
-    uint32_t residue[kMaxModuli];
-    const uint8_t* in = r + size_t(j) * ld + i;
-    for (int q = 0; q < table.num_moduli; ++q) residue[q] = in[q * stride];
-    const double ab =
-        crt_to_double<L>(table, residue, s + shift_b[j], inverse_product);
-    double& out = c[size_t(j) * ldc + i];
-    // beta = 0 must not read C, which may hold NaN.
-    out = beta == 0.0 ? alpha * ab : fma(alpha, ab, beta * out);
+    // The leading dimension is a multiple of 64, so this never reads outside.
+    const uint32_t* in =
+        reinterpret_cast<const uint32_t*>(r + size_t(j) * ld + first);
+    uint32_t word[kNumModuli];
+#pragma unroll
+    for (int q = 0; q < kNumModuli; ++q) word[q] = in[q * (stride / 4)];
+
+#pragma unroll
+    for (int i = 0; i < kCrtRows; ++i) {
+      if (first + i >= m) break;
+      uint32_t residue[kNumModuli];
+#pragma unroll
+      for (int q = 0; q < kNumModuli; ++q) residue[q] = (word[q] >> (8 * i)) & 0xFF;
+      const double ab = crt_to_double<kNumModuli>(table, residue, s[i] + shift_b[j],
+                                                  inverse_product);
+      double& out = c[size_t(j) * ldc + first + i];
+      // beta = 0 must not read C, which may hold NaN.
+      out = beta == 0.0 ? alpha * ab : fma(alpha, ab, beta * out);
+    }
   }
 }
 
@@ -246,21 +343,31 @@ __global__ void crt_kernel(const uint8_t* r, int ld, size_t stride, int m, int n
 // ---- Launch functions -------------------------------------------------------------------------
 
 size_t scaling_workspace(int count, int k) {
-  return size_t(count) * div_up(k, kRowChunk);  // the smaller chunk needs more
+  // Rows have the shortest chunks, and MaxAndNorm has the largest partial results.
+  return size_t(count) * div_up(k, row_chunk(count, k)) * sizeof(MaxAndNorm::Value);
 }
 
-void launch_exponents(const Vectors& x, uint64_t* partial, int32_t* exponent,
-                      int32_t* flag) {
-  launch_partial<MaxMagnitude>(x, nullptr, partial);
-  join_exponents<<<div_up(x.count, kThreads), kThreads>>>(
-      partial, x.count, num_chunks(x), exponent, flag);
+void launch_norms(const Vectors& x, double norm2_limit, void* partial, int32_t* shift,
+                  ScalingFlags* flags) {
+  auto* p = static_cast<MaxAndNorm::Value*>(partial);
+  launch_partial<MaxAndNorm>(x, nullptr, p);
+  join_norms<<<div_up(x.count, kThreads), kThreads>>>(p, x.count, num_chunks(x),
+                                                       norm2_limit, shift, flags);
+}
+
+void launch_exponents(const Vectors& x, void* partial, int32_t* exponent) {
+  auto* p = static_cast<uint64_t*>(partial);
+  launch_partial<MaxMagnitude>(x, nullptr, p);
+  join_exponents<<<div_up(x.count, kThreads), kThreads>>>(p, x.count, num_chunks(x),
+                                                           exponent);
 }
 
 void launch_shifts(const Vectors& x, const int32_t* exponent, double norm2_limit,
-                   double* partial, int32_t* shift) {
-  launch_partial<SquaredNorm>(x, exponent, partial);
+                   void* partial, int32_t* shift) {
+  auto* p = static_cast<double*>(partial);
+  launch_partial<SquaredNorm>(x, exponent, p);
   join_shifts<<<div_up(x.count, kThreads), kThreads>>>(
-      partial, exponent, x.count, num_chunks(x), norm2_limit, shift);
+      p, exponent, x.count, num_chunks(x), norm2_limit, shift);
 }
 
 void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& table,
@@ -268,15 +375,19 @@ void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& tab
   ResidueConstants constants{};
   constants.num_moduli = table.num_moduli;
   for (int q = 0; q < table.num_moduli; ++q) {
-    constants.modulus[q] = table.modulus[q];
-    constants.inverse[q] = 1.0 / table.modulus[q];
+    constants.modulus[q] = residue_modulus(table.modulus[q], table.barrett_mu[q]);
   }
+  const bool short_entries = pieces_needed(table.num_moduli) == 3;
   if (x.vector_step == 1) {
-    const dim3 grid(div_up(x.count, kThreads / 8), div_up(ld, 64));
-    residue_kernel<8><<<grid, kThreads>>>(x, shift, constants, out, ld, stride);
+    const dim3 grid(div_up(x.count, 16), div_up(ld, 128));
+    const auto kernel =
+        short_entries ? residue_kernel<4, 16, 3> : residue_kernel<4, 16, 4>;
+    kernel<<<grid, kThreads>>>(x, shift, constants, out, ld, stride);
   } else {
-    const dim3 grid(div_up(x.count, kThreads / 32), div_up(ld, 256));
-    residue_kernel<32><<<grid, kThreads>>>(x, shift, constants, out, ld, stride);
+    const dim3 grid(div_up(x.count, 8), div_up(ld, 256));
+    const auto kernel =
+        short_entries ? residue_kernel<1, 8, 3> : residue_kernel<1, 8, 4>;
+    kernel<<<grid, kThreads>>>(x, shift, constants, out, ld, stride);
   }
 }
 
@@ -296,17 +407,17 @@ void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,
   double product = 0;
   for (int l = kLimbs - 1; l >= 0; --l) product = product * 0x1p32 + table.product[l];
   const double inverse = 1.0 / product;
-  const dim3 grid(div_up(m, kThreads), div_up(n, kCrtColumns));
-  auto launch = [&](auto kernel) {
-    kernel<<<grid, kThreads>>>(r, ld, stride, m, n, shift_a, shift_b, table,
-                               inverse, alpha, beta, c, ldc);
-  };
-  // Fewer limbs are faster, so use only as many as the moduli need.
-  switch (limbs_needed(table.num_moduli)) {
-    case 4: launch(crt_kernel<4>); break;
-    case 5: launch(crt_kernel<5>); break;
-    default: launch(crt_kernel<6>); break;
-  }
+  // Up to 16 columns per block, but fewer for a small matrix, so that there are
+  // enough blocks for all processors of the GPU.
+  const int row_blocks = div_up(m, kThreads * kCrtRows);
+  const size_t wanted = size_t(row_blocks) * n / 1024;
+  const int columns = wanted < 1 ? 1 : wanted > 16 ? 16 : static_cast<int>(wanted);
+  const dim3 grid(row_blocks, div_up(n, columns));
+  with_num_moduli(table.num_moduli, [&](auto num_moduli) {
+    crt_kernel<num_moduli()><<<grid, kThreads>>>(r, ld, stride, m, n, columns, shift_a,
+                                                 shift_b, table, inverse, alpha, beta,
+                                                 c, ldc);
+  });
 }
 
 }  // namespace ozgemm

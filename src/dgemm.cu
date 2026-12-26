@@ -66,10 +66,23 @@ Dgemm::~Dgemm() {
   for (cudaEvent_t e : events_) {
     if (e) cudaEventDestroy(e);
   }
+  if (scaled_) {
+    cudaEventSynchronize(scaled_);  // the kernels may still write the flags
+    cudaEventDestroy(scaled_);
+  }
+  cudaFreeHost(flags_);
 }
 
 Status Dgemm::init() {
   if (!handle_) OZGEMM_TRY(from(cublasCreate(&handle_)));
+  if (!flags_) {
+    // CPU memory that kernels can write to directly. The CPU then only has to wait
+    // for an event, without a separate copy.
+    void* memory = nullptr;
+    OZGEMM_TRY(from(cudaMallocHost(&memory, sizeof(ScalingFlags))));
+    flags_ = static_cast<ScalingFlags*>(memory);
+  }
+  if (!scaled_) OZGEMM_TRY(from(cudaEventCreate(&scaled_)));
   return Status::kSuccess;
 }
 
@@ -86,10 +99,8 @@ Status Dgemm::reserve(int m, int n, int k, const Options& options) {
   const size_t kept = options.backend == Backend::kFused ? 0
                       : options.keep_products            ? moduli
                                                          : 1;
-  OZGEMM_TRY(partial_.reserve(8 * scaling_workspace(m > n ? m : n, k)));
-  OZGEMM_TRY(flag_.reserve(sizeof(int32_t)));
-  OZGEMM_TRY(exponent_a_.reserve(m * sizeof(int32_t)));
-  OZGEMM_TRY(exponent_b_.reserve(n * sizeof(int32_t)));
+  const size_t partial_a = scaling_workspace(m, k), partial_b = scaling_workspace(n, k);
+  OZGEMM_TRY(partial_.reserve(partial_a > partial_b ? partial_a : partial_b));
   OZGEMM_TRY(shift_a_.reserve(m * sizeof(int32_t)));
   OZGEMM_TRY(shift_b_.reserve(n * sizeof(int32_t)));
   OZGEMM_TRY(res_a_.reserve(moduli * layout_.a_stride));
@@ -132,35 +143,65 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
   if (k == 0 || alpha == 0.0) return native();
 
   OZGEMM_TRY(reserve(m, n, k, options));
-  const int num_moduli = table->num_moduli;
   const Vectors rows = rows_of(a, m, k, lda);
   const Vectors columns = columns_of(b, n, k, ldb);
 
-  // Step 1: exponents first, because the check for NaN and Inf comes for free.
-  // It has to finish before C is changed, so wait for its result.
+  // Step 1. The kernels also report NaN, Inf and extreme magnitudes. Waiting here
+  // for that report would leave the GPU idle, which matters for small matrices.
+  // So start the next steps at once and look at the report before C is changed.
+  // In the rare case that something was found, their results are thrown away.
   OZGEMM_TRY(mark(options.profile));
-  int32_t* flag = flag_.as<int32_t>();
-  OZGEMM_TRY(from(cudaMemsetAsync(flag, 0, sizeof(int32_t))));
-  launch_exponents(rows, partial_.as<uint64_t>(), exponent_a_.as<int32_t>(), flag);
-  launch_exponents(columns, partial_.as<uint64_t>(), exponent_b_.as<int32_t>(), flag);
-  int32_t not_finite = 0;
-  OZGEMM_TRY(from(cudaMemcpy(&not_finite, flag, sizeof(int32_t),
-                             cudaMemcpyDeviceToHost)));
+  // An earlier call that failed may not have waited for its kernels.
+  OZGEMM_TRY(from(cudaEventSynchronize(scaled_)));
+  *flags_ = ScalingFlags{};
+  launch_norms(rows, table->norm2_limit, partial_.as<void>(), shift_a_.as<int32_t>(),
+               flags_);
+  launch_norms(columns, table->norm2_limit, partial_.as<void>(),
+               shift_b_.as<int32_t>(), flags_);
+  OZGEMM_TRY(from(cudaEventRecord(scaled_)));
+  OZGEMM_TRY(mark(options.profile));
+  OZGEMM_TRY(multiply(m, n, k, rows, columns, *table, options));
+
+  OZGEMM_TRY(from(cudaEventSynchronize(scaled_)));
   OZGEMM_TRY(from(cudaGetLastError()));
-  if (not_finite) {
+  if (flags_->not_finite) {
     num_events_ = 0;
     return native();
   }
-  launch_shifts(rows, exponent_a_.as<int32_t>(), table->norm2_limit,
-                partial_.as<double>(), shift_a_.as<int32_t>());
-  launch_shifts(columns, exponent_b_.as<int32_t>(), table->norm2_limit,
-                partial_.as<double>(), shift_b_.as<int32_t>());
-  OZGEMM_TRY(mark(options.profile));
+  if (flags_->extreme) {
+    // Scale again in the way that works for all numbers. The time of the first
+    // attempt is counted as scaling, because event 0 stays the start.
+    if (options.profile) num_events_ = 1;
+    OZGEMM_TRY(exponent_.reserve((m > n ? m : n) * sizeof(int32_t)));
+    int32_t* exponent = exponent_.as<int32_t>();
+    launch_exponents(rows, partial_.as<void>(), exponent);
+    launch_shifts(rows, exponent, table->norm2_limit, partial_.as<void>(),
+                  shift_a_.as<int32_t>());
+    launch_exponents(columns, partial_.as<void>(), exponent);
+    launch_shifts(columns, exponent, table->norm2_limit, partial_.as<void>(),
+                  shift_b_.as<int32_t>());
+    OZGEMM_TRY(mark(options.profile));
+    OZGEMM_TRY(multiply(m, n, k, rows, columns, *table, options));
+  }
 
+  // Steps 5 and 6.
+  launch_crt(r8_.as<uint8_t>(), layout_.product_ld, layout_.product_stride, m, n,
+             shift_a_.as<int32_t>(), shift_b_.as<int32_t>(), *table, alpha, beta, c,
+             ldc);
+  OZGEMM_TRY(mark(options.profile));
+  if (options.profile) {
+    profiled_moduli_ = table->num_moduli;
+    profiled_fused_ = options.backend == Backend::kFused;
+  }
+  return from(cudaGetLastError());
+}
+
+Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& columns,
+                       const CrtTable& table, const Options& options) {
   // Step 2.
-  launch_residues(rows, shift_a_.as<int32_t>(), *table, res_a_.as<int8_t>(),
+  launch_residues(rows, shift_a_.as<int32_t>(), table, res_a_.as<int8_t>(),
                   layout_.residue_ld, layout_.a_stride);
-  launch_residues(columns, shift_b_.as<int32_t>(), *table, res_b_.as<int8_t>(),
+  launch_residues(columns, shift_b_.as<int32_t>(), table, res_b_.as<int8_t>(),
                   layout_.residue_ld, layout_.b_stride);
   OZGEMM_TRY(mark(options.profile));
 
@@ -176,13 +217,13 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
   //     padding rows of the product, which are never used.
   // The CUTLASS kernels read and write 16 bytes at a time and need the same padding.
   const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
-  for (int q = 0; q < num_moduli; ++q) {
+  for (int q = 0; q < table.num_moduli; ++q) {
     const int8_t* res_a = res_a_.as<int8_t>() + q * layout_.a_stride;
     const int8_t* res_b = res_b_.as<int8_t>() + q * layout_.b_stride;
     uint8_t* r = r8_.as<uint8_t>() + q * layout_.product_stride;
     if (options.backend == Backend::kFused) {
       if (!launch_fused_product(padded_m, n, padded_k, res_a, res_b,
-                                layout_.residue_ld, r, layout_.product_ld, *table,
+                                layout_.residue_ld, r, layout_.product_ld, table,
                                 q)) {
         return Status::kCudaError;
       }
@@ -207,21 +248,12 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
     }
     OZGEMM_TRY(mark(options.profile));
     // The padding rows are reduced too. Their values are never used.
-    launch_reduce(p, r, layout_.product_stride, table->modulus[q],
-                  table->barrett_mu[q], table->barrett_offset[q]);
+    launch_reduce(p, r, layout_.product_stride, table.modulus[q],
+                  table.barrett_mu[q], table.barrett_offset[q]);
     OZGEMM_TRY(mark(options.profile));
   }
 
-  // Steps 5 and 6.
-  launch_crt(r8_.as<uint8_t>(), layout_.product_ld, layout_.product_stride, m, n,
-             shift_a_.as<int32_t>(), shift_b_.as<int32_t>(), *table, alpha, beta, c,
-             ldc);
-  OZGEMM_TRY(mark(options.profile));
-  if (options.profile) {
-    profiled_moduli_ = num_moduli;
-    profiled_fused_ = options.backend == Backend::kFused;
-  }
-  return from(cudaGetLastError());
+  return Status::kSuccess;
 }
 
 Status Dgemm::phase_times(PhaseTimes* out) {

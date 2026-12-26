@@ -16,12 +16,20 @@ inline constexpr int kMinModuli = 2;
 inline constexpr int kMaxModuli = 20;
 
 // Large integers are stored as 32-bit limbs, least significant first. 32 bits
-// is the native integer width of the GPU.
-//
-// Six limbs (192 bits) hold the largest value that occurs in the CRT sum:
-//   sum_q r_q * w_q  <  kMaxModuli * 256 * M  <  2^168   for 20 moduli.
-// The generator checks this bound for every table.
+// is the native integer width of the GPU. Six limbs (192 bits) hold every value
+// that occurs. The generator checks this for every table.
 inline constexpr int kLimbs = 6;
+
+// The reconstruction first combines groups of 2 to 4 neighbouring moduli whose
+// product still fits 32 bits, and then combines the groups. Group g of N moduli
+// holds the moduli group_begin(N, g) to group_begin(N, g + 1) - 1.
+inline constexpr int kMaxGroups = 5;
+OZGEMM_HOST_DEVICE inline constexpr int num_groups(int num_moduli) {
+  return (num_moduli + 3) / 4;
+}
+OZGEMM_HOST_DEVICE inline constexpr int group_begin(int num_moduli, int g) {
+  return g * num_moduli / num_groups(num_moduli);
+}
 
 // Everything needed for one choice of N = num_moduli. The struct contains only
 // plain values, so it can be passed to a kernel by value. Kernel arguments are
@@ -45,9 +53,18 @@ struct CrtTable {
   // in [0, M) that is larger than H stands for the negative number X - M.
   uint32_t max_abs_result[kLimbs];
 
-  // w_q, with w_q = 1 (mod m_q) and w_q = 0 (mod every other modulus). The
-  // result with residues r_q is  X = (sum_q r_q * w_q) mod M.
-  uint32_t weight[kMaxModuli][kLimbs];
+  // Grouped CRT. Let M_g be the product of the moduli in group g. With
+  //   c_g = (sum_{q in g} r_q * unit[q]) mod M_g
+  // the result with residues r_q is  X = (sum_g c_g * M / M_g) mod M.
+  //
+  // unit[q] = inverse of M / m_q modulo m_q, times M_g / m_q, reduced modulo M_g.
+  uint32_t unit[kMaxModuli];
+  uint32_t group_product[kMaxGroups];  // M_g
+  // Constants of the reduction modulo M_g; see reduce_group in numerics.h. With
+  // b = floor(log2(M_g)):
+  uint32_t group_mu[kMaxGroups];       // floor(2^(32 + b) / M_g)
+  uint32_t group_shift[kMaxGroups];    // b - 10
+  uint32_t group_cofactor[kMaxGroups][kLimbs];  // M / M_g
 
   // Upper limit for the squared 2-norm of each scaled row of A and column of B.
   // This is H rounded down to FP64, so using it is always safe.

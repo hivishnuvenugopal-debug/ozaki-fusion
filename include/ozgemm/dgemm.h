@@ -55,9 +55,13 @@ struct Options {
   bool keep_products = false;
 };
 
+// Used internally; see src/kernels.h.
+struct ScalingFlags;
+struct Vectors;
+
 // GPU time per phase in seconds.
 struct PhaseTimes {
-  double scale = 0;     // norms, shifts and the NaN/Inf check
+  double scale = 0;     // norms and shifts
   double residues = 0;  // FP64 to INT8
   double gemm = 0;      // INT8 products, all moduli; includes reduction if fused
   double reduce = 0;    // INT32 to UINT8, all moduli; 0 if fused
@@ -84,7 +88,8 @@ class DeviceBuffer {
 
 // Holds the workspace and the cuBLAS handle. Not safe for use by several threads
 // at once. Work is placed on the default stream of the current GPU. run() waits
-// once, for the NaN/Inf check, and returns before the rest has finished.
+// once, for the NaN/Inf check of the scaling, and returns before the rest has
+// finished.
 class Dgemm {
  public:
   Dgemm() = default;
@@ -131,6 +136,10 @@ class Dgemm {
   const uint8_t* reduced() const { return r8_.as<uint8_t>(); }
 
  private:
+  // Steps 2 to 4: from the scaled inputs to the residues of the product.
+  Status multiply(int m, int n, int k, const Vectors& rows, const Vectors& columns,
+                  const CrtTable& table, const Options& options);
+
   // Events 0..2: start, after scaling, after residues. Then for each modulus one
   // after the product and, unless fused, one after the reduction. One at the end.
   static constexpr int kMaxEvents = 3 + 2 * kMaxModuli + 1;
@@ -147,7 +156,10 @@ class Dgemm {
   bool used_native_ = false;
   Layout layout_;
 
-  DeviceBuffer partial_, exponent_a_, exponent_b_, flag_;  // scaling
+  ScalingFlags* flags_ = nullptr;  // CPU memory, written by the scaling kernels
+  cudaEvent_t scaled_ = nullptr;   // the flags are complete
+
+  DeviceBuffer partial_, exponent_;  // scaling
   DeviceBuffer shift_a_, shift_b_, res_a_, res_b_, p32_, r8_;
 };
 

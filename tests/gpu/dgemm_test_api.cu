@@ -105,18 +105,26 @@ int oz_phases(int backend, int n, int num_moduli, double* times) {
 
 // The arithmetic of numerics.h compiled for the CPU.
 int oz_residue(double x, int m) {
-  return ozgemm::balanced_residue(x, m, 1.0 / m);
+  const ozgemm::ResidueModulus c =
+      ozgemm::residue_modulus(m, static_cast<uint32_t>((uint64_t{1} << 32) / m));
+  const ozgemm::EntryPieces pieces = ozgemm::split_entry(x);
+  const auto r = static_cast<int8_t>(ozgemm::balanced_residue<4>(pieces, c));
+  // The shorter version must agree wherever it may be used.
+  if (pieces.piece[3] == 0 &&
+      static_cast<int8_t>(ozgemm::balanced_residue<3>(pieces, c)) != r) {
+    return 1000;  // not an INT8, so the test fails
+  }
+  return r;
 }
 
 double oz_crt(int num_moduli, const uint32_t* residues, int shift) {
   const ozgemm::CrtTable& t = *ozgemm::find_crt_table(num_moduli);
-  double product = 0;
+  double product = 0, result = 0;
   for (int l = ozgemm::kLimbs - 1; l >= 0; --l) product = product * 0x1p32 + t.product[l];
-  switch (ozgemm::limbs_needed(num_moduli)) {
-    case 4: return ozgemm::crt_to_double<4>(t, residues, shift, 1.0 / product);
-    case 5: return ozgemm::crt_to_double<5>(t, residues, shift, 1.0 / product);
-    default: return ozgemm::crt_to_double<6>(t, residues, shift, 1.0 / product);
-  }
+  ozgemm::with_num_moduli(num_moduli, [&](auto n) {
+    result = ozgemm::crt_to_double<n()>(t, residues, shift, 1.0 / product);
+  });
+  return result;
 }
 
 }  // extern "C"

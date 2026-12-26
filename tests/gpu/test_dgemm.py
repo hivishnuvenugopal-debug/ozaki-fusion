@@ -203,6 +203,24 @@ class DgemmTest(unittest.TestCase):
         sub = np.abs(got["c"][2, 4])
         self.assertTrue(0 < sub < 2.3e-308, sub)
 
+    def test_scaling_routes_agree(self):
+        # The scaling uses plain squares unless an exponent is beyond +-400. The
+        # extra row 2^450 forces the other route, which must give the other rows the
+        # same shifts. Tiny entries next to ordinary ones have squares that vanish.
+        for spread in (0.5, 4.0):
+            a, b = self.inputs(300, 270, 700, spread)
+            a[3, ::2] = 5e-324
+            b[1::3, 5] = 1e-200
+            a[4] *= 2.0**390     # just inside the limit
+            b[:, 6] *= 2.0**-390
+            large = np.vstack([a, np.full((1, a.shape[1]), 2.0**450)])
+            plain, careful = gpu_gemm(a, b), gpu_gemm(large, b)
+            for got in (plain, careful):
+                self.assertEqual((got["status"], got["native"]), (SUCCESS, 0))
+            np.testing.assert_array_equal(plain["s"], careful["s"][:-1])
+            np.testing.assert_array_equal(plain["t"], careful["t"])
+            np.testing.assert_array_equal(bits(plain["c"]), bits(careful["c"][:-1]))
+
     def test_accuracy_no_worse_than_native(self):
         a, b = self.inputs(48, 48, 2048, 0.5)
         ours = oz.max_errors(gpu_gemm(a, b, 16)["c"], a, b)

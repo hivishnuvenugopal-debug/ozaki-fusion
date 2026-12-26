@@ -24,16 +24,24 @@ inline Vectors columns_of(const double* b, int n, int k, int ldb) {
   return {b, n, k, ldb, 1};
 }
 
-// Elements of temporary memory (8 bytes each) that the scaling kernels need.
+// Bytes of temporary memory that the scaling kernels need.
 size_t scaling_workspace(int count, int k);
 
-// Largest exponent of each vector. Sets *flag to 1 if there is a NaN or Inf.
-void launch_exponents(const Vectors& x, uint64_t* partial, int32_t* exponent,
-                      int32_t* flag);
+// What the scaling found in the input. Set to 1 by the kernels, never to 0.
+struct ScalingFlags {
+  int32_t not_finite;  // there is a NaN or Inf
+  int32_t extreme;     // the shifts are not valid; use the two functions below
+};
 
 // Shift of each vector from its norm: the largest that is safe for the CRT range.
+void launch_norms(const Vectors& x, double norm2_limit, void* partial, int32_t* shift,
+                  ScalingFlags* flags);
+
+// The same in two steps, which work for all finite numbers but take twice as long.
+// First the largest exponent of each vector, then the shift.
+void launch_exponents(const Vectors& x, void* partial, int32_t* exponent);
 void launch_shifts(const Vectors& x, const int32_t* exponent, double norm2_limit,
-                   double* partial, int32_t* shift);
+                   void* partial, int32_t* shift);
 
 // INT8 residues for all moduli. Entry l of vector v goes to out[v * ld + l].
 void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& table,

@@ -13,6 +13,7 @@
 
 #include "ozgemm/crt_table.h"
 #include "ozgemm/modular.h"
+#include "ozgemm/numerics.h"
 
 namespace {
 
@@ -124,12 +125,53 @@ void check_large_constants(const CrtTable& t, int n) {
   add_multiple(twice, load(t.max_abs_result), 2);
   EXPECT(twice == m, n);
 
-  // Each weight is 1 modulo its own modulus, 0 modulo the others, and below M.
-  for (int q = 0; q < n; ++q) {
-    const Big w = load(t.weight[q]);
-    EXPECT(compare(w, m) < 0, n);
-    for (int p = 0; p < n; ++p) {
-      EXPECT(mod_small(w, t.modulus[p]) == (p == q ? 1u : 0u), n);
+  // The groups must cover all moduli once, and M_g and M / M_g must match them.
+  const int groups = ozgemm::num_groups(n);
+  EXPECT(groups <= ozgemm::kMaxGroups && ozgemm::group_begin(n, 0) == 0 &&
+         ozgemm::group_begin(n, groups) == n, n);
+  for (int g = 0; g < groups; ++g) {
+    uint64_t product = 1;
+    const int begin = ozgemm::group_begin(n, g), end = ozgemm::group_begin(n, g + 1);
+    EXPECT(end - begin >= 2 && end - begin <= 4, n);
+    for (int q = begin; q < end; ++q) product *= t.modulus[q];
+    EXPECT(product + 3072 < (uint64_t{1} << 32), n);
+    EXPECT(product == t.group_product[g], n);
+    Big whole{};
+    EXPECT(add_multiple(whole, load(t.group_cofactor[g]), t.group_product[g]) == 0, n);
+    EXPECT(whole == m, n);
+
+    // unit[q] * M / M_g is 1 modulo m_q and 0 modulo every other modulus.
+    for (int q = begin; q < end; ++q) {
+      EXPECT(t.unit[q] < product, n);
+      Big w{};
+      EXPECT(add_multiple(w, load(t.group_cofactor[g]), t.unit[q]) == 0, n);
+      for (int p = 0; p < n; ++p) {
+        EXPECT(mod_small(w, t.modulus[p]) == (p == q ? 1u : 0u), n);
+      }
+    }
+  }
+}
+
+// The reduction of a group: right residue and below the promised limit, for the
+// ends of the input range, around multiples of M_g, and for random sums.
+void check_group_reduction(const CrtTable& t, int n, std::mt19937_64& rng) {
+  for (int g = 0; g < ozgemm::num_groups(n); ++g) {
+    const uint64_t product = t.group_product[g], limit = uint64_t{1} << 42;
+    auto check = [&](uint64_t sum) {
+      if (sum >= limit) return;
+      const uint64_t r = ozgemm::reduce_group(sum, t.group_product[g], t.group_mu[g],
+                                              t.group_shift[g]);
+      EXPECT(r < product + 3072 && r % product == sum % product, n);
+    };
+    check(0);
+    check(limit - 1);
+    for (int trial = 0; trial < 20000; ++trial) {
+      // Small groups see smaller sums than 2^42, so vary the size as well.
+      const uint64_t sum = (rng() % limit) >> (rng() % 30);
+      check(sum);
+      const uint64_t multiple = sum / product * product;
+      check(multiple);
+      check(multiple + product - 1);
     }
   }
 }
@@ -177,15 +219,22 @@ void check_reconstruction(const CrtTable& t, int n, std::mt19937& rng) {
     }
     EXPECT(compare(x, m) < 0, n);
 
-    // Weighted sum. A carry out of the top limb would mean kLimbs is too small.
+    // Sum over the groups, as in crt_to_double. A carry out of the top limb would
+    // mean kLimbs is too small.
     Big sum{};
-    for (int q = 0; q < n; ++q) {
-      EXPECT(add_multiple(sum, load(t.weight[q]),
-                          mod_small(x, t.modulus[q])) == 0, n);
+    for (int g = 0; g < ozgemm::num_groups(n); ++g) {
+      uint64_t group = 0;
+      for (int q = ozgemm::group_begin(n, g); q < ozgemm::group_begin(n, g + 1); ++q) {
+        group += uint64_t{mod_small(x, t.modulus[q])} * t.unit[q];
+      }
+      EXPECT(group < (uint64_t{1} << 42), n);
+      const uint32_t c = ozgemm::reduce_group(group, t.group_product[g],
+                                              t.group_mu[g], t.group_shift[g]);
+      EXPECT(add_multiple(sum, load(t.group_cofactor[g]), c) == 0, n);
     }
-    // Reduce modulo M by subtracting M * 2^b. The sum is below 2^13 * M.
-    EXPECT(approx(sum) < 8192.0L * approx(m), n);
-    for (int b = 13; b >= 0; --b) {
+    // Reduce modulo M by subtracting M * 2^b.
+    EXPECT(approx(sum) < 8.0L * approx(m), n);
+    for (int b = 2; b >= 0; --b) {
       const Big mb = shift_left(m, b);
       if (compare(sum, mb) >= 0) subtract(sum, mb);
     }
@@ -229,7 +278,8 @@ void check_barrett(const CrtTable& t, int n) {
 }  // namespace
 
 int main() {
-  std::mt19937 rng(2025);  // fixed seed: failures are reproducible
+  std::mt19937 rng(2025);  // fixed seeds: failures are reproducible
+  std::mt19937_64 rng64(2026);
   for (int n = ozgemm::kMinModuli; n <= ozgemm::kMaxModuli; ++n) {
     const CrtTable* t = ozgemm::find_crt_table(n);
     if (t == nullptr) {
@@ -238,6 +288,7 @@ int main() {
     }
     check_moduli(*t, n);
     check_large_constants(*t, n);
+    check_group_reduction(*t, n, rng64);
     check_norm_limit(*t, n);
     check_reconstruction(*t, n, rng);
 

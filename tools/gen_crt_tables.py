@@ -3,7 +3,7 @@
 
 Usage: gen_crt_tables.py OUTPUT_FILE
 
-The moduli and weights come from reference/ozaki2.py, so the GPU code and the
+The moduli and the CRT range come from reference/ozaki2.py, so the GPU code and the
 reference cannot disagree. The build runs this script; the output is not stored
 in the repository. include/ozgemm/crt_table.h explains each field.
 """
@@ -20,6 +20,7 @@ import ozaki2 as oz  # noqa: E402  (needs the path set above)
 MIN_MODULI = 2
 MAX_MODULI = len(oz.MODULI)
 LIMBS = 6
+MAX_GROUPS = 5
 
 MAX_ABS_PRODUCT = oz.MAX_K * 2**14  # largest entry of an INT32 product
 
@@ -43,19 +44,50 @@ def braces(values, pad_to, zero="0u"):
     return "{" + ", ".join(items + [zero] * (pad_to - len(items))) + "}"
 
 
+def grouped_crt(moduli):
+    """Constants of the grouped CRT; crt_table.h defines them.
+
+    Returns (unit, products, mu, shift, cofactors), one entry per modulus in the
+    first list and one per group in the others.
+    """
+    count, big_m = len(moduli), math.prod(moduli)
+    groups = (count + 3) // 4
+    unit, products, mu, shift, cofactors = [], [], [], [], []
+    for g in range(groups):
+        members = moduli[g * count // groups:(g + 1) * count // groups]
+        product = math.prod(members)
+        for m in members:
+            inverse = pow(big_m // m, -1, m)
+            unit.append(inverse * (product // m) % product)
+        b = product.bit_length() - 1
+        products.append(product)
+        mu.append(2**(32 + b) // product)
+        shift.append(b - 10)
+        cofactors.append(big_m // product)
+
+    # Limits that numerics.h relies on. A reduced group value is below
+    # M_g + 3072 and must fit 32 bits.
+    if max(products) + 3072 >= 2**32 or max(mu) >= 2**32 or min(shift) < 0:
+        raise ValueError(f"grouped CRT constants for {count} moduli do not fit")
+    # The sum over the groups needs one limb more than the cofactors, at most.
+    size = 4 if count <= 16 else 5  # limbs_needed() in numerics.h
+    largest = sum((p + 3072) * c for p, c in zip(products, cofactors))
+    if largest >= 2**(32 * size) or max(cofactors) >= 2**(32 * (size - 1)):
+        raise ValueError(f"{size} limbs are too few for {count} moduli")
+    return unit, products, mu, shift, cofactors
+
+
 def table(count):
     """C++ initialiser for the CrtTable with `count` moduli."""
     moduli = oz.select_moduli(count)
-    big_m, weights = oz.crt_weights(moduli)
+    big_m = math.prod(moduli)
     limit = oz.product_limit(moduli)
-
-    # The CRT sum must fit without carry out of the top limb.
-    limbs(sum((m - 1) * w for m, w in zip(moduli, weights)))
+    unit, products, group_mu, shift, cofactors = grouped_crt(moduli)
 
     mu = [2**32 // m for m in moduli]
     # Round up to a multiple of m.
     offset = [-(-MAX_ABS_PRODUCT // m) * m for m in moduli]
-    weight_rows = ",\n     ".join(braces(limbs(w), LIMBS) for w in weights)
+    cofactor_rows = ",\n     ".join(braces(limbs(c), LIMBS) for c in cofactors)
 
     return f"""  // N = {count}, M = {big_m} (about 2^{math.log2(big_m):.1f})
   {{{count},
@@ -64,7 +96,11 @@ def table(count):
    {braces(offset, MAX_MODULI)},
    {braces(limbs(big_m), LIMBS)},
    {braces(limbs(limit), LIMBS)},
-   {{{weight_rows}}},
+   {braces(unit, MAX_MODULI)},
+   {braces(products, MAX_GROUPS)},
+   {braces(group_mu, MAX_GROUPS)},
+   {braces(shift, MAX_GROUPS)},
+   {{{cofactor_rows}}},
    {round_down_to_double(limit).hex()}}}"""
 
 
@@ -77,7 +113,8 @@ def main():
 
 namespace ozgemm {{
 
-static_assert(kMinModuli == {MIN_MODULI} && kMaxModuli == {MAX_MODULI} && kLimbs == {LIMBS},
+static_assert(kMinModuli == {MIN_MODULI} && kMaxModuli == {MAX_MODULI} && kLimbs == {LIMBS} &&
+                  kMaxGroups == {MAX_GROUPS},
               "generator and crt_table.h disagree");
 static_assert(kMaxInnerDim == {oz.MAX_K}, "generator and modular.h disagree");
 
