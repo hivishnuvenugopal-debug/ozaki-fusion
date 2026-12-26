@@ -1,0 +1,11 @@
+command         ./build/bench_dgemm
+date            2026-12-26T11:31:43+01:00
+job             30242347 on l50024
+source          d34fd670390aeaafe5e68795b7bf7e4d3e454d71
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-0c501473-d823-149c-c99e-4b2349d905a2, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 42, 65.94 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-0c501473-d823-149c-c99e-4b2349d905a2, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 57, 107.79 W, 500.00 W, 0x0000000000000000

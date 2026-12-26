@@ -1,11 +1,44 @@
 # FP64 matrix multiplication on INT8 Tensor Cores
 
 A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
-A100. **Work in progress:** the exact Python reference, the benchmark harness
-and the A100 baselines are in place; the GPU emulation is not implemented yet.
+A100. **Work in progress:** the emulated DGEMM works with cuBLAS doing the
+INT8 products, and matches an exact reference bit for bit. The fused kernel that
+it will be compared with is next.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 [docs/TASKS.md](docs/TASKS.md) for progress.
+
+## Results so far
+
+![Time of each phase relative to native DGEMM](docs/figures/phases.svg)
+
+Throughput in TFLOPS on an A100-SXM4-80GB, uniform random matrices, m = n = k:
+
+| n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
+|---|---|---|---|---|
+| 1024 | 15.2 | 4.1 | 3.8 | 3.7 |
+| 2048 | 17.8 | 10.4 | 9.9 | 9.5 |
+| 4096 | 19.2 | 18.4 | 17.2 | 16.4 |
+| 8192 | 19.2 | 23.6 | 22.1 | 20.9 |
+| 16384 | 19.1 | 26.0 | 24.3 | 22.9 |
+
+16 moduli keep about 55 bits per entry at n = 16384, 14 keep about 47. On A100 the
+emulation is faster than native DGEMM only for large matrices. Accuracy depends on
+how widely the exponents are spread; a full study follows.
+
+## Use
+
+```cpp
+#include "ozgemm/dgemm.h"
+
+ozgemm::Dgemm gemm;        // keeps its workspace between calls
+ozgemm::Options options;   // 16 moduli by default
+// C = alpha * A * B + beta * C, column-major matrices in GPU memory
+ozgemm::Status status = gemm.run(m, n, k, alpha, a, lda, b, ldb, beta, c, ldc, options);
+```
+
+Limits: no transposed inputs, one GPU, k at most 131071. Inputs with NaN or Inf are
+passed on to native DGEMM. At n = 16384 the workspace takes about 14 GB.
 
 ## Toolchain
 
@@ -62,11 +95,12 @@ kernel, and requires both to match a CPU result exactly.
 | `bench/` | Benchmark harness |
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
-| `scripts/` | Copy to Levante, build |
-| `include/` | C++ headers: CRT constants, modular reduction |
+| `scripts/` | Copy to Levante, build, plot |
+| `include/` | C++ headers: public interface, CRT constants, exact arithmetic |
 | `reference/` | Exact Python reference of the scheme |
 | `results/` | Raw benchmark data |
+| `src/` | The library: GPU kernels and the DGEMM driver |
 | `slurm/` | Test and benchmark jobs |
-| `tests/` | Tests of the reference, CRT constants and harness |
+| `tests/` | Tests of the reference, CRT constants and harness; `tests/gpu/` compares the library with the reference |
 | `tools/` | Toolchain check, CRT table generator |
 | `docs/` | Plan and task list |

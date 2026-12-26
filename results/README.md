@@ -8,6 +8,7 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30233409, 30233410 | A100 80 GB baselines (`bench_baselines`): native DGEMM, cuBLAS INT8, memory bandwidth. Same program on two different GPUs |
 | 30233509 | INT8 Tensor Core ceiling (`bench_mma_peak`): `w` = warps per block, `c` = independent sums per warp |
 | 30233550 | FP64 emulation built into cuBLAS (`bench_cublas_emulation`) against native DGEMM, for several bit counts |
+| 30242347 | Emulated against native DGEMM (`bench_dgemm`), n = 1024 to 16384, with the time of each phase in `phases.csv` |
 
 ## Does cuBLAS FP64 emulation run on A100?
 

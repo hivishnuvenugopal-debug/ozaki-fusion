@@ -31,23 +31,27 @@ fusion is predicted to win.
 
 ## Day 2: complete DGEMM on the cuBLAS backend
 
-- [ ] 2.1 Scaling factors per row of A and column of B (fast mode)
-- [ ] 2.2 FP64 to INT8 residue kernel
-- [ ] 2.3 INT8 GEMM per modulus through `cublasGemmEx`
-- [ ] 2.4 INT32 to UINT8 mod kernel (Barrett reduction)
-- [ ] 2.5 CRT reconstruction in exact integer arithmetic, inverse scaling, alpha/beta
-- [ ] 2.6 NaN/Inf detection with fallback to native DGEMM
-- [ ] 2.7 Test suite: residues, integer product, FP64 error, rectangular sizes, edge cases
-- [ ] 2.8 Per-phase timers and first breakdown plot
+- [x] 2.1 Scaling factors per row of A and column of B (fast mode)
+- [x] 2.2 FP64 to INT8 residue kernel
+- [x] 2.3 INT8 GEMM per modulus through `cublasGemmEx`
+- [x] 2.4 INT32 to UINT8 mod kernel (Barrett reduction)
+- [x] 2.5 CRT reconstruction in exact integer arithmetic, inverse scaling, alpha/beta
+- [x] 2.6 NaN/Inf detection with fallback to native DGEMM
+- [x] 2.7 Test suite: residues, integer product, FP64 error, rectangular sizes, edge cases
+- [x] 2.8 Per-phase timers and first breakdown plot
 
-| Success measure | Target |
-|---|---|
-| Residues and INT8 products vs reference | Bit-exact for every modulus |
-| Final FP64 result vs reference, alpha = 1, beta = 0 | Bit-exact |
-| Max relative error, N = 16, phi = 0.5 | No worse than native DGEMM |
-| Worst-case operands (all -128, largest allowed k) | No INT32 overflow |
-| Phase times vs total time | Sum within 5% |
-| Throughput at n = 16384, N = 14 | At least 80% of GEMMul8's published 24.5 TFLOPS |
+| Success measure | Target | Result |
+|---|---|---|
+| Residues and INT8 products vs reference | Bit-exact for every modulus | 0 differences, N = 2 to 20 |
+| Final FP64 result vs reference, alpha = 1, beta = 0 | Bit-exact | 0 differences |
+| Max relative error, N = 16, phi = 0.5 | No worse than native DGEMM | 6.6e-15, native 8.0e-13 (one sample, k = 2048) |
+| Worst-case operands (all -128, largest allowed k) | No INT32 overflow | Exact |
+| Phase times vs total time | Sum within 5% | **Missed for small sizes:** 1.3% or less for n >= 4096, but 6% at 2048 and 19 to 21% at 1024 |
+| Throughput at n = 16384, N = 14 | At least 80% of GEMMul8's published 24.5 TFLOPS | 26.0 TFLOPS (106%) |
+
+The missed target comes from the measurement, not from a missing cost: every
+recorded event adds about 3 microseconds, and a profiled call with 16 moduli
+records 36 of them. Totals are always measured without profiling.
 
 **Minimum viable project:** everything up to here, plus the README.
 

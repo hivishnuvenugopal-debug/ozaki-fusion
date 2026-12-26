@@ -4,6 +4,10 @@
 Usage: plot_phases.py RESULT_DIRECTORY OUTPUT.svg [NUM_MODULI]
 
 RESULT_DIRECTORY holds dgemm.csv and phases.csv, written by bench_dgemm.
+
+The length of a bar is the total time measured without profiling. The phases
+divide it in proportion to their profiled times, because profiling adds about
+3 microseconds per event, which is visible for small matrices.
 """
 
 import csv
@@ -46,21 +50,24 @@ def main():
                          "svg.hashsalt": "ozgemm"})
     fig, ax = plt.subplots(figsize=(8, 3.6))
     for y, r in enumerate(rows):
+        total = float(r["unprofiled_total_s"]) / native[r["n"]]
+        profiled = sum(float(r[column]) for column, _, _ in PHASES)
         left = 0.0
         for column, label, colour in PHASES:
-            width = float(r[column]) / native[r["n"]]
+            width = total * float(r[column]) / profiled
             # The white edge leaves a gap between neighbouring segments.
             ax.barh(y, width, left=left, height=0.5, color=colour,
                     edgecolor="white", linewidth=1.2,
                     label=label if y == 0 else None)
             left += width
-        # The label uses the total measured without profiling.
-        total = float(r["unprofiled_total_s"]) / native[r["n"]]
-        ax.text(left + 0.04, y, f"{total:.2f}", va="center", color=INK)
+        # Keep the label clear of the line that marks native DGEMM.
+        x = 1.0 if 0.7 < left <= 1.0 else left
+        ax.text(x + 0.04, y, f"{total:.2f}", va="center", color=INK)
     ax.axvline(1.0, color=MUTED, linewidth=1.5, linestyle=(0, (4, 2.7)), zorder=3)
     ax.text(1.03, -0.62, "native DGEMM = 1", color=MUTED, va="center", fontsize=9)
 
     ax.set_yticks(range(len(rows)), [f"n = {r['n']}" for r in rows])
+    ax.set_xlim(left=0)
     ax.set_ylim(len(rows) - 0.5, -0.85)  # smallest size at the top
     ax.set_xlabel("GPU time relative to native DGEMM (lower is better)", color=MUTED)
     ax.set_axisbelow(True)
