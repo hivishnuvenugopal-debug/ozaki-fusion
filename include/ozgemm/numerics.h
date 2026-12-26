@@ -220,8 +220,8 @@ OZGEMM_HOST_DEVICE inline double crt_to_double(const CrtTable& t,
   constexpr int L = limbs_needed(kNumModuli);
   constexpr int kGroups = num_groups(kNumModuli);
 
-  // S = sum_g c_g * M / M_g. For 16 moduli this takes 16 + 16 wide products. Adding
-  // up r_q * w_q with one large weight per modulus would take 16 * 5.
+  // S = sum_g c_g * M / M_g. For 16 moduli this takes 16 + 4 * 3 wide products,
+  // and the reduction 2 per group. One large weight per modulus would take 16 * 5.
   uint32_t x[L] = {};
 OZGEMM_UNROLL
   for (int g = 0; g < kGroups; ++g) {

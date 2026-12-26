@@ -83,6 +83,8 @@ records 36 of them. Totals are always measured without profiling.
 - [ ] 4.3 Key experiment: `fused`, `unfused` and `cublas`, m = n = 8192, k = 256 to 16384
 - [x] 4.4 Build GEMMul8 and fp64-emu; run them on the same GPU with the same matrices
 - [x] 4.5 Run fp64-emu twice, with its fused and its cuBLAS path pinned
+- [x] Added: faster scaling, residues and reconstruction, because the comparison in 4.4
+      showed that these steps were the weak point at small sizes
 - [x] 4.6 Square-size benchmark on the 80 GB `gpu` partition, n = 1024 to 16384
 - [ ] 4.7 Accuracy sweep: N = 13 to 18, phi = 0 to 4, including failing cases
 - [ ] 4.8 Plots: k sweep, throughput, accuracy, phase breakdown
@@ -91,8 +93,8 @@ records 36 of them. Totals are always measured without profiling.
 |---|---|---|
 | All generated variants | Pass the bit-exact tests | |
 | k sweep | Winner clear at each k: difference larger than the timing spread, or marked as a tie | |
-| End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested | 11.1 / 9.5, 20.2 / 16.1 and 26.1 / 20.7 TFLOPS at 2048, 4096, 8192: 17 to 26% faster |
-| End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x | 1.56x (29.2 against 18.8 TFLOPS) |
+| End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested | 15.3 / 12.3, 23.7 / 18.4 and 28.8 / 22.4 TFLOPS at 2048, 4096, 8192: 24 to 29% faster |
+| End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x | 1.66x (31.1 against 18.7 TFLOPS) |
 | fp64-emu at n = 8192 | Within 10% of its published 19.62 TFLOPS, or the difference explained | 21.09 TFLOPS, 7.5% above. Native DGEMM is also 5.5% above the published value |
 | Accuracy limits | Smallest sufficient N stated for each phi | |
 | Reproducibility | One command regenerates all plots from the CSV files | |

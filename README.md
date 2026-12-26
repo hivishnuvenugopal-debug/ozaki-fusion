@@ -4,7 +4,7 @@ A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
 A100. **Work in progress:** the emulated DGEMM works with three backends for the
 INT8 products: cuBLAS, a CUTLASS kernel, and the same CUTLASS kernel with the modular
 reduction fused into it. All three match an exact reference bit for bit. Fusion
-saves 4 to 12% of the total time for square matrices, and up to 37%
+saves 4 to 16% of the total time for square matrices, and up to 48%
 for short inner dimensions.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
@@ -19,14 +19,14 @@ uniform random matrices:
 
 | m = n | k | Native DGEMM | `cublas` | `unfused` | `fused` | Time saved by fusion alone |
 |---|---|---|---|---|---|---|
-| 1024 | 1024 | 15.2 | 3.8 | 3.8 | 4.3 | 11% |
-| 2048 | 2048 | 17.8 | 9.5 | 10.1 | 11.1 | 10% |
-| 4096 | 4096 | 19.2 | 16.5 | 18.0 | 20.5 | 12% |
-| 8192 | 8192 | 18.9 | 20.8 | 24.5 | 26.4 | 7% |
-| 16384 | 16384 | 18.8 | 22.8 | 28.5 | 29.7 | 4% |
-| 8192 | 256 | 16.7 | 3.2 | 3.3 | 5.2 | 37% |
-| 8192 | 1024 | 18.9 | 9.6 | 10.1 | 14.1 | 28% |
-| 8192 | 4096 | 18.9 | 18.3 | 20.6 | 23.5 | 13% |
+| 1024 | 1024 | 15.3 | 5.3 | 5.5 | 6.5 | 16% |
+| 2048 | 2048 | 17.8 | 12.3 | 13.3 | 15.3 | 13% |
+| 4096 | 4096 | 18.6 | 18.4 | 20.4 | 23.7 | 14% |
+| 8192 | 8192 | 18.7 | 22.4 | 26.4 | 28.8 | 8% |
+| 16384 | 16384 | 18.7 | 23.8 | 29.8 | 31.1 | 4% |
+| 8192 | 256 | 16.7 | 4.2 | 4.3 | 8.3 | 48% |
+| 8192 | 1024 | 18.7 | 11.6 | 12.4 | 18.8 | 34% |
+| 8192 | 4096 | 18.7 | 20.1 | 22.9 | 26.7 | 14% |
 
 The last column compares `fused` with `unfused`, which differ in nothing else. The
 rest of the gain over `cublas` comes from a faster multiply loop. How well this was
@@ -37,26 +37,25 @@ Compared with two other Ozaki-II libraries on the same GPU and the same matrices
 
 | n | Native DGEMM | This library, `fused` | GEMMul8 | fp64-emu |
 |---|---|---|---|---|
-| 1024 | 15.5 | 4.3 | **8.2** | 4.8 |
-| 2048 | 17.8 | 11.1 | **14.4** | 10.6 |
-| 4096 | 18.9 | **20.2** | 19.4 | 16.6 |
-| 8192 | 18.9 | **26.1** | 22.4 | 20.9 |
-| 16384 | 18.8 | **29.2** | 23.1 | 22.8 |
+| 1024 | 15.5 | 6.5 | **8.1** | 4.8 |
+| 2048 | 17.8 | **15.2** | 14.4 | 10.6 |
+| 4096 | 18.7 | **23.7** | 19.4 | 16.7 |
+| 8192 | 19.0 | **28.8** | 22.5 | 21.0 |
+| 16384 | 18.8 | **31.2** | 23.2 | 22.9 |
 
 All three have the same error. For fp64-emu one input was transposed beforehand, as
-in its published numbers. At small sizes this library loses because of the steps
-around the INT8 products. Settings and details:
+in its published numbers. Settings and details:
 [results/README.md](results/README.md).
 
-Fewer moduli are faster and less accurate. With the cuBLAS backend, m = n = k:
+Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
 
 | n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
 |---|---|---|---|---|
-| 1024 | 15.2 | 4.1 | 3.8 | 3.7 |
-| 2048 | 17.8 | 10.4 | 9.9 | 9.5 |
-| 4096 | 19.2 | 18.4 | 17.2 | 16.4 |
-| 8192 | 19.2 | 23.6 | 22.1 | 20.9 |
-| 16384 | 19.1 | 26.0 | 24.3 | 22.9 |
+| 1024 | 15.3 | 7.2 | 6.9 | 6.5 |
+| 2048 | 17.8 | 17.1 | 16.1 | 15.3 |
+| 4096 | 18.6 | 26.6 | 25.1 | 23.7 |
+| 8192 | 18.7 | 32.7 | 30.6 | 28.8 |
+| 16384 | 18.7 | 35.4 | 33.1 | 31.1 |
 
 16 moduli keep about 55 bits per entry at n = 16384, 14 keep about 47. On A100 the
 emulation is faster than native DGEMM only for large matrices. Accuracy depends on
