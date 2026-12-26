@@ -113,6 +113,11 @@ target_link_libraries(bench_int8_gemm PRIVATE
   ozgemm_bench ozgemm_cutlass CUDA::cublas)
 target_include_directories(bench_int8_gemm PRIVATE src)
 
+# Backends for one modulus: from INT8 residues to UINT8 residues of the product.
+add_executable(bench_fusion bench/bench_fusion.cu)
+target_link_libraries(bench_fusion PRIVATE ozgemm ozgemm_bench)
+target_include_directories(bench_fusion PRIVATE src)
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 

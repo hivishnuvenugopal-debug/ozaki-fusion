@@ -7,7 +7,11 @@
 // The two are measured independently. If the phases add up to the total, no
 // significant cost has been missed and the profiling does not disturb the run.
 //
-// Usage: bench_dgemm [--sizes 1024,2048] [--moduli 14,16] [harness options]
+// Usage: bench_dgemm [--sizes 1024,2048] [--k-values 256,512] [--k-sweep-mn 8192]
+//                    [--moduli 14,16] [--backends cublas,unfused,fused]
+//                    [harness options]
+//   --sizes      square products, m = n = k
+//   --k-values   inner dimensions at fixed m = n; none by default
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
@@ -18,6 +22,7 @@
 #include <cstdlib>
 #include <exception>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -50,16 +55,18 @@ class PhaseFile {
     const std::string path = std::string(dir) + "/phases.csv";
     file_ = std::fopen(path.c_str(), "wx");  // "x": never replace old results
     if (!file_) throw std::runtime_error("cannot create " + path);
-    std::fputs("n,num_moduli,scale_s,residues_s,gemm_s,reduce_s,crt_s,"
+    std::fputs("backend,n,k,num_moduli,scale_s,residues_s,gemm_s,reduce_s,crt_s,"
                "events_total_s,unprofiled_total_s\n", file_);
   }
   ~PhaseFile() {
     if (file_) std::fclose(file_);
   }
-  void add(int n, int num_moduli, const ozgemm::PhaseTimes& t, double total) {
+  void add(ozgemm::Backend backend, int n, int k, int num_moduli,
+           const ozgemm::PhaseTimes& t, double total) {
     if (!file_) return;
-    std::fprintf(file_, "%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n", n, num_moduli,
-                 t.scale, t.residues, t.gemm, t.reduce, t.crt, t.total, total);
+    std::fprintf(file_, "%s,%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+                 ozgemm::backend_name(backend), n, k, num_moduli, t.scale, t.residues,
+                 t.gemm, t.reduce, t.crt, t.total, total);
     std::fflush(file_);
   }
 
@@ -109,42 +116,53 @@ ozgemm::PhaseTimes profile(const std::function<void()>& call, ozgemm::Dgemm& gem
   return m;
 }
 
-void run_size(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle,
-              ozgemm::Dgemm& gemm, int n, const std::vector<int>& moduli) {
-  const size_t count = size_t(n) * n;
-  Buffer<double> a(count), b(count), c(count), reference(count);
+// One emulated variant.
+struct Setting {
+  ozgemm::Backend backend;
+  int num_moduli;
+};
+
+// A (n x k) times B (k x n).
+void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle,
+               ozgemm::Dgemm& gemm, int n, int k,
+               const std::vector<Setting>& settings) {
+  const size_t count = size_t(n) * n, count_in = size_t(n) * k;
+  Buffer<double> a(count_in), b(count_in), c(count), reference(count);
   ozbench::fill_random(a, 1);
   ozbench::fill_random(b, 2);
-  const double one = 1.0, zero = 0.0, work = 2.0 * n * n * n;
+  const double one = 1.0, zero = 0.0, work = 2.0 * n * n * k;
 
-  auto emulated = [&](int num_moduli, bool profiled) {
+  auto emulated = [&](const Setting& s, bool profiled) {
     ozgemm::Options options;
-    options.num_moduli = num_moduli;
+    options.backend = s.backend;
+    options.num_moduli = s.num_moduli;
     options.profile = profiled;
-    check(gemm.run(n, n, n, one, a.get(), n, b.get(), n, zero, c.get(), n, options));
+    check(gemm.run(n, n, k, one, a.get(), n, b.get(), k, zero, c.get(), n, options));
   };
 
   std::vector<ozbench::Variant> variants = {
-      {{"native", n, n, n, 0, work, "TFLOPS"}, [&] {
-         OZGEMM_CHECK_CUBLAS(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n,
-                                         &one, a.get(), n, b.get(), n, &zero,
+      {{"native", n, n, k, 0, work, "TFLOPS"}, [&] {
+         OZGEMM_CHECK_CUBLAS(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, k,
+                                         &one, a.get(), n, b.get(), k, &zero,
                                          reference.get(), n));
        }}};
-  for (int q : moduli) {
-    variants.push_back({{"oz2-cublas", n, n, n, q, work, "TFLOPS"},
-                        [&, q] { emulated(q, false); }});
+  for (const Setting& s : settings) {
+    variants.push_back({{std::string("oz2-") + ozgemm::backend_name(s.backend), n, n,
+                         k, s.num_moduli, work, "TFLOPS"},
+                        [&, s] { emulated(s, false); }});
   }
   const std::vector<ozbench::Result> results = bench.compare(variants);
 
-  for (size_t i = 0; i < moduli.size(); ++i) {
+  for (size_t i = 0; i < settings.size(); ++i) {
     const ozgemm::PhaseTimes t =
-        profile([&] { emulated(moduli[i], true); }, gemm);
+        profile([&] { emulated(settings[i], true); }, gemm);
     const double total = results[i + 1].seconds.median;
-    phases.add(n, moduli[i], t, total);
+    phases.add(settings[i].backend, n, k, settings[i].num_moduli, t, total);
     const double sum = t.scale + t.residues + t.gemm + t.reduce + t.crt;
-    std::printf("  N=%-2d ms: scale %.3f  residues %.3f  gemm %.3f  reduce %.3f  "
+    std::printf("  %-7s N=%-2d ms: scale %.3f  residues %.3f  gemm %.3f  reduce %.3f  "
                 "crt %.3f  sum %.3f = %.1f%% of total\n",
-                moduli[i], t.scale * 1e3, t.residues * 1e3, t.gemm * 1e3,
+                ozgemm::backend_name(settings[i].backend), settings[i].num_moduli,
+                t.scale * 1e3, t.residues * 1e3, t.gemm * 1e3,
                 t.reduce * 1e3, t.crt * 1e3, sum * 1e3, 100 * sum / total);
     const double difference = column_difference(c, reference, n);
     std::printf("       largest difference from native: %.1e\n", difference);
@@ -154,26 +172,62 @@ void run_size(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle,
   }
 }
 
+// Every backend in the comma-separated list with every number of moduli.
+std::vector<Setting> parse_settings(const std::string& backends,
+                                    const std::vector<int>& moduli) {
+  std::vector<Setting> settings;
+  std::stringstream list(backends);
+  for (std::string name; std::getline(list, name, ',');) {
+    bool known = false;
+    for (auto b : {ozgemm::Backend::kCublas, ozgemm::Backend::kUnfused,
+                   ozgemm::Backend::kFused}) {
+      if (name != ozgemm::backend_name(b)) continue;
+      known = true;
+      for (int q : moduli) settings.push_back({b, q});
+    }
+    if (!known) throw std::invalid_argument("unknown backend: " + name);
+  }
+  return settings;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) try {
   std::vector<int> sizes = {1024, 2048, 4096, 8192, 16384};
-  std::vector<int> moduli = {14, 15, 16};
+  std::vector<int> moduli = {14, 15, 16}, k_values;
+  int sweep_mn = 8192;
+  std::string backends = "cublas,unfused,fused";
   const ozbench::Options options = ozbench::parse_options(argc, argv);
   for (size_t i = 0; i < options.rest.size(); i += 2) {
     const std::string& name = options.rest[i];
-    if (i + 1 == options.rest.size() || (name != "--sizes" && name != "--moduli")) {
-      throw std::invalid_argument("unknown or incomplete option: " + name);
+    if (i + 1 == options.rest.size()) {
+      throw std::invalid_argument("unknown option or missing value: " + name);
     }
-    (name == "--sizes" ? sizes : moduli) =
-        ozbench::parse_int_list(name, options.rest[i + 1]);
+    const std::string& value = options.rest[i + 1];
+    if (name == "--sizes") {
+      sizes = ozbench::parse_int_list(name, value);
+    } else if (name == "--k-values") {
+      k_values = ozbench::parse_int_list(name, value);
+    } else if (name == "--k-sweep-mn") {
+      sweep_mn = ozbench::parse_positive_int(name, value);
+    } else if (name == "--moduli") {
+      moduli = ozbench::parse_int_list(name, value);
+    } else if (name == "--backends") {
+      backends = value;
+    } else {
+      throw std::invalid_argument("unknown option: " + name);
+    }
   }
+  const std::vector<Setting> settings = parse_settings(backends, moduli);
   ozbench::Harness bench("dgemm", options);
   PhaseFile phases;
   cublasHandle_t handle;
   OZGEMM_CHECK_CUBLAS(cublasCreate(&handle));
   ozgemm::Dgemm gemm;
-  for (int n : sizes) run_size(bench, phases, handle, gemm, n, moduli);
+  for (int n : sizes) run_shape(bench, phases, handle, gemm, n, n, settings);
+  for (int k : k_values) {
+    run_shape(bench, phases, handle, gemm, sweep_mn, k, settings);
+  }
   OZGEMM_CHECK_CUBLAS(cublasDestroy(handle));
   return 0;
 } catch (const std::exception& e) {

@@ -40,9 +40,11 @@ def main():
     results, output = Path(sys.argv[1]), sys.argv[2]
     num_moduli = sys.argv[3] if len(sys.argv) == 4 else "16"
     native = {r["n"]: float(r["median_s"]) for r in read(results / "dgemm.csv")
-              if r["variant"] == "native"}
+              if r["variant"] == "native" and r["k"] == r["n"]}
     rows = [r for r in read(results / "phases.csv")
-            if r["num_moduli"] == num_moduli]
+            if r["num_moduli"] == num_moduli
+            # Older files hold only square products with the cuBLAS backend.
+            and r.get("backend", "cublas") == "cublas" and r.get("k", r["n"]) == r["n"]]
 
     plt.rcParams.update({"font.family": "sans-serif", "font.size": 10,
                          "svg.fonttype": "none", "text.color": INK,
