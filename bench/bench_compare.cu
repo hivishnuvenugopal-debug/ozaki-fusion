@@ -293,8 +293,14 @@ void run_fp64_emu(ozbench::Harness& bench, AccuracyFile& accuracy,
                           }});
     };
     add("fused", Path::kFused, Layout::kStandard, 16);
-    add("cublas", Path::kCublas, Layout::kStandard, 16);
-    add("auto", Path::kAuto, Layout::kStandard, 16);
+    // For n = k = 12288, 14336 and 16384 the cuBLAS path stops with an illegal
+    // memory access when A is not transposed; 8192 works. The same happens from
+    // the library's own Python interface at the version used here. The automatic
+    // mode tries this path as well.
+    if (p.n <= 8192 && p.k <= 8192) {
+      add("cublas", Path::kCublas, Layout::kStandard, 16);
+      add("auto", Path::kAuto, Layout::kStandard, 16);
+    }
     // As in the library's published benchmark: transposed beforehand, with the
     // default number of moduli and one less.
     add("fused-transposed", Path::kFused, Layout::kTransposed, 16);
