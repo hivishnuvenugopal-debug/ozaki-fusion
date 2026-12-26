@@ -69,6 +69,13 @@ large. If the custom loop is at least as fast as cuBLAS, fusion should always
 win. With the measured bandwidth and P_cublas = 500 TOPS, a custom loop at
 450 TOPS gives k* of about 9800, and one at 400 TOPS about 4400.
 
+**Update after task 3.1:** the premise of a slower custom loop did not hold. From
+the growth of time with k at m = n = 8192, the multiply loop of the 128x128x64
+CUTLASS kernel runs at about 555 TOPS and that of cuBLAS at 420 to 450. The formula
+then has no crossover: it predicts that the fused kernel beats cuBLAS at every k.
+But such a win has two causes, the faster loop and the saved memory traffic. A
+comparison with cuBLAS alone cannot separate them.
+
 The formula ignores launch cost and L2 cache hits, which matter for small
 outputs, and the change of P with k described above.
 

@@ -57,7 +57,7 @@ records 36 of them. Totals are always measured without profiling.
 
 ## Day 3: the fused kernel
 
-- [ ] 3.1 Stock CUTLASS INT8 GEMM on SM80, compared with cuBLAS
+- [x] 3.1 Stock CUTLASS INT8 GEMM on SM80, compared with cuBLAS
 - [ ] 3.2 Custom output operator: Barrett reduction in registers, UINT8 store
 - [ ] 3.3 Pass the modulus as a runtime parameter, so one kernel serves all moduli
 - [ ] 3.4 Connect it as the `fused` backend behind the same API
@@ -66,13 +66,13 @@ records 36 of them. Totals are always measured without profiling.
 - [ ] 3.7 Measure P_fused and P_cublas, compute k*, and write the prediction down
 - [ ] 3.8 Decision: if k* < 1024, start Day 4 by tuning the multiply loop
 
-| Success measure | Target |
-|---|---|
-| Fused output vs `cublas` backend | Bit-exact for every modulus and test size |
-| Output traffic per element per modulus | 1 byte written, against 4 written + 4 read + 1 written |
-| Register spills | None |
-| Multiply loop efficiency | At least 90% of cuBLAS INT8 at n = 8192 |
-| GEMM + reduction time at n = 4096 | At least 10% below the `cublas` backend |
+| Success measure | Target | Result |
+|---|---|---|
+| Fused output vs `cublas` backend | Bit-exact for every modulus and test size | |
+| Output traffic per element per modulus | 1 byte written, against 4 written + 4 read + 1 written | |
+| Register spills | None | 0 bytes in the INT32 kernels of 3.1 |
+| Multiply loop efficiency | At least 90% of cuBLAS INT8 at n = 8192 | INT32 kernels of 3.1: 126% (128x128x64, 5 stages) |
+| GEMM + reduction time at n = 4096 | At least 10% below the `cublas` backend | |
 
 ## Day 4: tuning, comparison and accuracy
 

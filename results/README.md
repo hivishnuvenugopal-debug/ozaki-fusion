@@ -9,6 +9,28 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30233509 | INT8 Tensor Core ceiling (`bench_mma_peak`): `w` = warps per block, `c` = independent sums per warp |
 | 30233550 | FP64 emulation built into cuBLAS (`bench_cublas_emulation`) against native DGEMM, for several bit counts |
 | 30242347 | Emulated against native DGEMM (`bench_dgemm`), n = 1024 to 16384, with the time of each phase in `phases.csv` |
+| 30250563 | CUTLASS INT8 kernels against cuBLAS (`bench_int8_gemm`), both with INT32 output. Names: tile M x N x K, `p` = pipeline stages, `s` = block swizzle |
+
+## Is a CUTLASS multiply loop as fast as cuBLAS?
+
+Yes. It is about equal at n = 1024 and faster from n = 2048 on. All six kernels
+match cuBLAS bit for bit on every timed shape and on sums close to the INT32
+limit. Rates in TOPS, job 30250563, m = n:
+
+| Kernel | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | n = 8192, k = 1024 |
+|---|---|---|---|---|---|---|---|
+| cuBLAS | 91 | 261 | 395 | 414 | 404 | 163 | 324 |
+| 128x256x64, 3 stages, no swizzle (CUTLASS default shape) | 67 | 225 | 447 | 515 | 528 | 162 | 328 |
+| 128x256x64, 3 stages, swizzle 8 | 67 | 226 | 450 | 525 | 546 | 159 | 342 |
+| 128x128x64, 5 stages, swizzle 8 | 91 | 280 | 455 | 522 | 535 | 177 | 367 |
+
+- cuBLAS was measured in turns with the other kernels on a GPU at its power
+  limit. Measured without them (job 30233409) it reached 431 TOPS at n = 8192
+  and 422 at n = 16384, still below the CUTLASS kernels.
+- Asking cuBLAS for the transposed product does not change its speed. Why cuBLAS
+  is slower here is not known.
+- CUTLASS computes the output step in `float` by default. That is exact only up
+  to 2^24 and gave wrong sums for large entries, so these kernels use `int32_t`.
 
 ## Does cuBLAS FP64 emulation run on A100?
 

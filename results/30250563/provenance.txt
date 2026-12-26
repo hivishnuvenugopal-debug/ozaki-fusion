@@ -1,0 +1,11 @@
+command         ./build/bench_int8_gemm
+date            2026-12-26T18:49:16+01:00
+job             30250563 on l50039
+source          5c6de25c60594a76c305798ce12f67532165bc81
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-ebabcf56-b2eb-9957-7f47-da9f0af311d0, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 66.75 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-ebabcf56-b2eb-9957-7f47-da9f0af311d0, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 51, 95.48 W, 500.00 W, 0x0000000000000000
