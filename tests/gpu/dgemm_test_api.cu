@@ -1,0 +1,95 @@
+// C interface to the library for the Python tests, which load it with ctypes.
+// All pointers are CPU memory.
+
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "ozgemm/dgemm.h"
+#include "ozgemm/numerics.h"
+
+namespace {
+
+// Copy one matrix from the GPU, dropping the padding between columns.
+template <typename T>
+cudaError_t fetch(T* dst, int rows, int columns, const T* src, int ld) {
+  return cudaMemcpy2D(dst, rows * sizeof(T), src, ld * sizeof(T), rows * sizeof(T),
+                      columns, cudaMemcpyDeviceToHost);
+}
+
+}  // namespace
+
+extern "C" {
+
+// Run the emulated DGEMM and return all intermediate results:
+//   s[m], t[n]          shifts
+//   a_res[N][m][k]      INT8 residues of A, each row contiguous
+//   b_res[N][n][k]      INT8 residues of B, each column contiguous
+//   p32, r8 [N][n][m]   products, each column contiguous
+// Returns the ozgemm::Status, or 100 if a transfer failed.
+int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
+           int lda, const double* b, int ldb, double beta, double* c, int ldc,
+           int* used_native, int32_t* s, int32_t* t, int8_t* a_res, int8_t* b_res,
+           int32_t* p32, uint8_t* r8) {
+  // Reusing one object also tests that a workspace left over from a larger or
+  // smaller call does no harm.
+  static ozgemm::Dgemm gemm;
+  double *da = nullptr, *db = nullptr, *dc = nullptr;
+  const size_t na = size_t(lda) * k, nb = size_t(ldb) * n, nc = size_t(ldc) * n;
+  bool ok = cudaMalloc(&da, na * 8 + 8) == cudaSuccess &&
+            cudaMalloc(&db, nb * 8 + 8) == cudaSuccess &&
+            cudaMalloc(&dc, nc * 8 + 8) == cudaSuccess &&
+            cudaMemcpy(da, a, na * 8, cudaMemcpyHostToDevice) == cudaSuccess &&
+            cudaMemcpy(db, b, nb * 8, cudaMemcpyHostToDevice) == cudaSuccess &&
+            cudaMemcpy(dc, c, nc * 8, cudaMemcpyHostToDevice) == cudaSuccess;
+  ozgemm::Options options;
+  options.num_moduli = num_moduli;
+  options.keep_products = true;
+  ozgemm::Status status = ozgemm::Status::kSuccess;
+  if (ok) {
+    status = gemm.run(m, n, k, alpha, da, lda, db, ldb, beta, dc, ldc, options);
+    *used_native = gemm.used_native();
+    ok = cudaDeviceSynchronize() == cudaSuccess &&
+         cudaMemcpy(c, dc, nc * 8, cudaMemcpyDeviceToHost) == cudaSuccess;
+  }
+  if (ok && status == ozgemm::Status::kSuccess && !gemm.used_native() &&
+      m > 0 && n > 0) {
+    const auto& w = gemm.layout();
+    ok = fetch(s, m, 1, gemm.shifts_a(), m) == cudaSuccess &&
+         fetch(t, n, 1, gemm.shifts_b(), n) == cudaSuccess;
+    for (int q = 0; ok && q < num_moduli; ++q) {
+      const size_t mk = size_t(m) * k, nk = size_t(n) * k, mn = size_t(m) * n;
+      ok = fetch(a_res + q * mk, k, m, gemm.residues_a() + q * w.a_stride,
+                 w.residue_ld) == cudaSuccess &&
+           fetch(b_res + q * nk, k, n, gemm.residues_b() + q * w.b_stride,
+                 w.residue_ld) == cudaSuccess &&
+           fetch(p32 + q * mn, m, n, gemm.products() + q * w.product_stride,
+                 w.product_ld) == cudaSuccess &&
+           fetch(r8 + q * mn, m, n, gemm.reduced() + q * w.product_stride,
+                 w.product_ld) == cudaSuccess;
+    }
+  }
+  cudaFree(da);
+  cudaFree(db);
+  cudaFree(dc);
+  return ok ? static_cast<int>(status) : 100;
+}
+
+// The arithmetic of numerics.h compiled for the CPU.
+int oz_residue(double x, int m) {
+  return ozgemm::balanced_residue(x, m, 1.0 / m);
+}
+
+double oz_crt(int num_moduli, const uint32_t* residues, int shift) {
+  const ozgemm::CrtTable& t = *ozgemm::find_crt_table(num_moduli);
+  double product = 0;
+  for (int l = ozgemm::kLimbs - 1; l >= 0; --l) product = product * 0x1p32 + t.product[l];
+  switch (ozgemm::limbs_needed(num_moduli)) {
+    case 4: return ozgemm::crt_to_double<4>(t, residues, shift, 1.0 / product);
+    case 5: return ozgemm::crt_to_double<5>(t, residues, shift, 1.0 / product);
+    default: return ozgemm::crt_to_double<6>(t, residues, shift, 1.0 / product);
+  }
+}
+
+}  // extern "C"

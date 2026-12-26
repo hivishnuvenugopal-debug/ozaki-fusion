@@ -76,6 +76,14 @@ target_include_directories(ozgemm_headers INTERFACE
   ${CMAKE_SOURCE_DIR}/include ${OZGEMM_GENERATED_DIR})
 add_dependencies(ozgemm_headers ozgemm_tables)
 
+# ---- Library -------------------------------------------------------------------
+# DGEMM on INT8 products. Position-independent code lets the shared test library
+# below include it.
+add_library(ozgemm STATIC src/dgemm.cu src/kernels.cu)
+set_target_properties(ozgemm PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(ozgemm PUBLIC ozgemm_headers CUDA::cublas
+                             PRIVATE ozgemm_options)
+
 # ---- Benchmark harness ---------------------------------------------------------
 # NVML reads the clock speed and throttle state during a measurement.
 add_library(ozgemm_bench INTERFACE)
@@ -86,6 +94,10 @@ target_link_libraries(ozgemm_bench INTERFACE
 # Native DGEMM, cuBLAS INT8 GEMM and memory bandwidth.
 add_executable(bench_baselines bench/bench_baselines.cu)
 target_link_libraries(bench_baselines PRIVATE ozgemm_bench CUDA::cublas)
+
+# Emulated against native DGEMM, and the time of each phase.
+add_executable(bench_dgemm bench/bench_dgemm.cu)
+target_link_libraries(bench_dgemm PRIVATE ozgemm ozgemm_bench)
 
 # Does the FP64 emulation built into cuBLAS run on this GPU?
 add_executable(bench_cublas_emulation bench/bench_cublas_emulation.cu)
@@ -116,6 +128,14 @@ target_link_libraries(test_bench_util PRIVATE ozgemm_options)
 target_include_directories(test_bench_util PRIVATE bench)
 add_test(NAME bench_util COMMAND test_bench_util)
 set_tests_properties(bench_util PROPERTIES LABELS cpu)
+
+# Compares every stage of the library with the Python reference.
+add_library(ozgemm_test_api SHARED tests/gpu/dgemm_test_api.cu)
+target_link_libraries(ozgemm_test_api PRIVATE ozgemm ozgemm_options)
+add_test(NAME dgemm
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/gpu/test_dgemm.py
+          $<TARGET_FILE:ozgemm_test_api>)
+set_tests_properties(dgemm PROPERTIES LABELS gpu)
 
 # Times kernels of known duration with the harness.
 add_executable(test_bench_timing tests/test_bench_timing.cu)

@@ -1,0 +1,218 @@
+// Runs the phases of the emulated DGEMM in order and manages the workspace.
+
+#include "ozgemm/dgemm.h"
+
+#include "kernels.h"
+#include "ozgemm/modular.h"
+
+// Return from the calling function if a step fails.
+#define OZGEMM_TRY(call)                        \
+  do {                                          \
+    const Status s_ = (call);                   \
+    if (s_ != Status::kSuccess) return s_;      \
+  } while (0)
+
+namespace ozgemm {
+namespace {
+
+Status from(cudaError_t e) {
+  if (e == cudaSuccess) return Status::kSuccess;
+  return e == cudaErrorMemoryAllocation ? Status::kOutOfMemory : Status::kCudaError;
+}
+
+Status from(cublasStatus_t e) {
+  if (e == CUBLAS_STATUS_SUCCESS) return Status::kSuccess;
+  return e == CUBLAS_STATUS_ALLOC_FAILED ? Status::kOutOfMemory
+                                         : Status::kCublasError;
+}
+
+int round_up(int x, int multiple) { return (x + multiple - 1) / multiple * multiple; }
+
+}  // namespace
+
+const char* status_text(Status s) {
+  switch (s) {
+    case Status::kSuccess: return "success";
+    case Status::kInvalidArgument: return "invalid argument";
+    case Status::kOutOfMemory: return "out of GPU memory";
+    case Status::kCudaError: return "CUDA error";
+    case Status::kCublasError: return "cuBLAS error";
+  }
+  return "unknown";
+}
+
+Status DeviceBuffer::reserve(size_t bytes) {
+  if (bytes <= bytes_) return Status::kSuccess;
+  // Release first, so that old and new memory are not needed at the same time.
+  OZGEMM_TRY(from(cudaFree(data_)));
+  data_ = nullptr;
+  bytes_ = 0;
+  OZGEMM_TRY(from(cudaMalloc(&data_, bytes)));
+  bytes_ = bytes;
+  return Status::kSuccess;
+}
+
+Dgemm::~Dgemm() {
+  if (handle_) cublasDestroy(handle_);
+  for (cudaEvent_t e : events_) {
+    if (e) cudaEventDestroy(e);
+  }
+}
+
+Status Dgemm::init() {
+  if (!handle_) OZGEMM_TRY(from(cublasCreate(&handle_)));
+  return Status::kSuccess;
+}
+
+Status Dgemm::reserve(int m, int n, int k, const Options& options) {
+  const size_t moduli = options.num_moduli;
+  layout_.residue_ld = round_up(k, 64);
+  // Room for the rows that are added to make m a multiple of 16; see run().
+  layout_.a_stride = size_t(layout_.residue_ld) * round_up(m, 16);
+  layout_.b_stride = size_t(layout_.residue_ld) * n;
+  layout_.product_ld = round_up(m, 64);
+  layout_.product_stride = size_t(layout_.product_ld) * n;
+
+  const size_t kept = options.keep_products ? moduli : 1;
+  OZGEMM_TRY(partial_.reserve(8 * scaling_workspace(m > n ? m : n, k)));
+  OZGEMM_TRY(flag_.reserve(sizeof(int32_t)));
+  OZGEMM_TRY(exponent_a_.reserve(m * sizeof(int32_t)));
+  OZGEMM_TRY(exponent_b_.reserve(n * sizeof(int32_t)));
+  OZGEMM_TRY(shift_a_.reserve(m * sizeof(int32_t)));
+  OZGEMM_TRY(shift_b_.reserve(n * sizeof(int32_t)));
+  OZGEMM_TRY(res_a_.reserve(moduli * layout_.a_stride));
+  OZGEMM_TRY(res_b_.reserve(moduli * layout_.b_stride));
+  OZGEMM_TRY(p32_.reserve(kept * layout_.product_stride * sizeof(int32_t)));
+  return r8_.reserve(moduli * layout_.product_stride);
+}
+
+Status Dgemm::mark(bool profile) {
+  if (!profile) return Status::kSuccess;
+  cudaEvent_t& e = events_[num_events_++];
+  if (!e) OZGEMM_TRY(from(cudaEventCreate(&e)));
+  return from(cudaEventRecord(e));
+}
+
+Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
+                  const double* b, int ldb, double beta, double* c, int ldc,
+                  const Options& options) {
+  used_native_ = false;
+  num_events_ = 0;
+  profiled_moduli_ = 0;
+  const CrtTable* table = find_crt_table(options.num_moduli);
+  if (!table || m < 0 || n < 0 || k < 0 || k > kMaxInnerDim ||
+      lda < (m > 1 ? m : 1) || ldb < (k > 1 ? k : 1) || ldc < (m > 1 ? m : 1)) {
+    return Status::kInvalidArgument;
+  }
+  if (m == 0 || n == 0) return Status::kSuccess;
+  if (!a || !b || !c) {
+    // A and B are not needed if they do not take part in the result.
+    if (!c || (k != 0 && alpha != 0.0)) return Status::kInvalidArgument;
+  }
+  OZGEMM_TRY(init());
+
+  auto native = [&] {
+    used_native_ = true;
+    return from(cublasDgemm(handle_, CUBLAS_OP_N, CUBLAS_OP_N, m, n, k, &alpha, a,
+                            lda, b, ldb, &beta, c, ldc));
+  };
+  // Without a product, only C = beta * C remains. Native DGEMM handles it.
+  if (k == 0 || alpha == 0.0) return native();
+
+  OZGEMM_TRY(reserve(m, n, k, options));
+  const int num_moduli = table->num_moduli;
+  const Vectors rows = rows_of(a, m, k, lda);
+  const Vectors columns = columns_of(b, n, k, ldb);
+
+  // Step 1: exponents first, because the check for NaN and Inf comes for free.
+  // It has to finish before C is changed, so wait for its result.
+  OZGEMM_TRY(mark(options.profile));
+  int32_t* flag = flag_.as<int32_t>();
+  OZGEMM_TRY(from(cudaMemsetAsync(flag, 0, sizeof(int32_t))));
+  launch_exponents(rows, partial_.as<uint64_t>(), exponent_a_.as<int32_t>(), flag);
+  launch_exponents(columns, partial_.as<uint64_t>(), exponent_b_.as<int32_t>(), flag);
+  int32_t not_finite = 0;
+  OZGEMM_TRY(from(cudaMemcpy(&not_finite, flag, sizeof(int32_t),
+                             cudaMemcpyDeviceToHost)));
+  OZGEMM_TRY(from(cudaGetLastError()));
+  if (not_finite) {
+    num_events_ = 0;
+    return native();
+  }
+  launch_shifts(rows, exponent_a_.as<int32_t>(), table->norm2_limit,
+                partial_.as<double>(), shift_a_.as<int32_t>());
+  launch_shifts(columns, exponent_b_.as<int32_t>(), table->norm2_limit,
+                partial_.as<double>(), shift_b_.as<int32_t>());
+  OZGEMM_TRY(mark(options.profile));
+
+  // Step 2.
+  launch_residues(rows, shift_a_.as<int32_t>(), *table, res_a_.as<int8_t>(),
+                  layout_.residue_ld, layout_.a_stride);
+  launch_residues(columns, shift_b_.as<int32_t>(), *table, res_b_.as<int8_t>(),
+                  layout_.residue_ld, layout_.b_stride);
+  OZGEMM_TRY(mark(options.profile));
+
+  // Steps 3 and 4 for each modulus. The INT32 product is written to memory by
+  // cuBLAS and read again by the reduction. This is the round trip that a fused
+  // kernel avoids.
+  const int32_t one = 1, zero = 0;
+  // cuBLAS 13.3 returns "not supported" for many INT8 shapes, even if all sizes
+  // are multiples of 4 or 8. Tried on several thousand shapes, it accepted every
+  // one with m and k multiples of 16 and any n, so round both up.
+  //  k: the residues are followed by zeros up to residue_ld. The added products
+  //     are 0 and cannot cause an overflow.
+  //  m: the added rows of A hold arbitrary values. Their results land in the
+  //     padding rows of the product, which are never used.
+  const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
+  for (int q = 0; q < num_moduli; ++q) {
+    const size_t kept = options.keep_products ? q : 0;
+    int32_t* p = p32_.as<int32_t>() + kept * layout_.product_stride;
+    // The residues of A are stored transposed (k is contiguous).
+    OZGEMM_TRY(from(cublasGemmEx(
+        handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k,
+        &one,
+        res_a_.as<int8_t>() + q * layout_.a_stride, CUDA_R_8I, layout_.residue_ld,
+        res_b_.as<int8_t>() + q * layout_.b_stride, CUDA_R_8I, layout_.residue_ld,
+        &zero, p, CUDA_R_32I, layout_.product_ld, CUBLAS_COMPUTE_32I,
+        CUBLAS_GEMM_DEFAULT)));
+    OZGEMM_TRY(mark(options.profile));
+    // The padding rows are reduced too. Their values are never used.
+    launch_reduce(p, r8_.as<uint8_t>() + q * layout_.product_stride,
+                  layout_.product_stride, table->modulus[q], table->barrett_mu[q],
+                  table->barrett_offset[q]);
+    OZGEMM_TRY(mark(options.profile));
+  }
+
+  // Steps 5 and 6.
+  launch_crt(r8_.as<uint8_t>(), layout_.product_ld, layout_.product_stride, m, n,
+             shift_a_.as<int32_t>(), shift_b_.as<int32_t>(), *table, alpha, beta, c,
+             ldc);
+  OZGEMM_TRY(mark(options.profile));
+  if (options.profile) profiled_moduli_ = num_moduli;
+  return from(cudaGetLastError());
+}
+
+Status Dgemm::phase_times(PhaseTimes* out) {
+  if (profiled_moduli_ == 0) return Status::kInvalidArgument;
+  OZGEMM_TRY(from(cudaEventSynchronize(events_[num_events_ - 1])));
+  Status status = Status::kSuccess;
+  auto seconds = [&](int first, int last) {
+    float ms = 0;
+    const Status s = from(cudaEventElapsedTime(&ms, events_[first], events_[last]));
+    if (s != Status::kSuccess) status = s;
+    return ms * 1e-3;
+  };
+  *out = PhaseTimes{};
+  out->scale = seconds(0, 1);
+  out->residues = seconds(1, 2);
+  int e = 2;
+  for (int q = 0; q < profiled_moduli_; ++q, e += 2) {
+    out->gemm += seconds(e, e + 1);
+    out->reduce += seconds(e + 1, e + 2);
+  }
+  out->crt = seconds(e, e + 1);
+  out->total = seconds(0, e + 1);
+  return status;
+}
+
+}  // namespace ozgemm

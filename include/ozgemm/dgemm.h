@@ -1,0 +1,139 @@
+// DGEMM computed with INT8 matrix products (Ozaki scheme II).
+//
+// Example:
+//   ozgemm::Dgemm gemm;
+//   ozgemm::Options options;            // 16 moduli
+//   ozgemm::Status s = gemm.run(m, n, k, 1.0, a, lda, b, ldb, 0.0, c, ldc, options);
+//
+// All matrices are column-major in GPU memory. The method and all conventions
+// are defined by reference/ozaki2.py.
+#pragma once
+
+#include <cublas_v2.h>
+#include <cuda_runtime.h>
+
+#include <cstddef>
+#include <cstdint>
+
+#include "ozgemm/crt_table.h"
+
+namespace ozgemm {
+
+enum class Status {
+  kSuccess,
+  kInvalidArgument,  // sizes, leading dimensions, moduli, or k > kMaxInnerDim
+  kOutOfMemory,
+  kCudaError,
+  kCublasError,
+};
+
+const char* status_text(Status s);
+
+struct Options {
+  // More moduli keep more bits but cost one more INT8 product each. 16 keep
+  // about 55 bits per entry at k = 16384, slightly more than FP64 has.
+  int num_moduli = 16;
+
+  // Measure each phase with GPU events; read the result with phase_times().
+  bool profile = false;
+
+  // Keep the INT32 product of every modulus instead of reusing one buffer.
+  // Only for tests, because it needs num_moduli times the memory.
+  bool keep_products = false;
+};
+
+// GPU time per phase in seconds.
+struct PhaseTimes {
+  double scale = 0;     // norms, shifts and the NaN/Inf check
+  double residues = 0;  // FP64 to INT8
+  double gemm = 0;      // INT8 products, all moduli
+  double reduce = 0;    // INT32 to UINT8, all moduli
+  double crt = 0;       // reconstruction and rounding to FP64
+  double total = 0;     // first to last event, including gaps between phases
+};
+
+// GPU memory that only grows, so repeated calls do not allocate again.
+class DeviceBuffer {
+ public:
+  DeviceBuffer() = default;
+  ~DeviceBuffer() { cudaFree(data_); }
+  DeviceBuffer(const DeviceBuffer&) = delete;
+  DeviceBuffer& operator=(const DeviceBuffer&) = delete;
+
+  Status reserve(size_t bytes);
+  template <typename T>
+  T* as() const { return static_cast<T*>(data_); }
+
+ private:
+  void* data_ = nullptr;
+  size_t bytes_ = 0;
+};
+
+// Holds the workspace and the cuBLAS handle. Not safe for use by several threads
+// at once. Work is placed on the default stream of the current GPU. run() waits
+// once, for the NaN/Inf check, and returns before the rest has finished.
+class Dgemm {
+ public:
+  Dgemm() = default;
+  ~Dgemm();
+  Dgemm(const Dgemm&) = delete;
+  Dgemm& operator=(const Dgemm&) = delete;
+
+  // C = alpha * A * B + beta * C, with A m x k and B k x n.
+  //
+  // A * B is rounded once. alpha and beta are applied afterwards in FP64, so
+  // with alpha = 1 and beta = 0 the result is the correctly rounded value of the
+  // truncated product. As in BLAS, C is not read if beta = 0.
+  //
+  // If A or B contains NaN or Inf, the call is passed on to native DGEMM.
+  Status run(int m, int n, int k, double alpha, const double* a, int lda,
+             const double* b, int ldb, double beta, double* c, int ldc,
+             const Options& options);
+
+  // Whether the last call used native DGEMM.
+  bool used_native() const { return used_native_; }
+
+  // Phase times of the last call made with options.profile. Waits for the GPU.
+  Status phase_times(PhaseTimes* out);
+
+  // Intermediate results of the last call, for tests. Matrices of different
+  // moduli follow each other at a distance of `stride` elements.
+  struct Layout {
+    // INT8 residues. One row of A or one column of B (length k) is contiguous,
+    // which cuBLAS and the Tensor Core instruction need for full speed. The
+    // leading dimension is k rounded up; the added entries are 0.
+    int residue_ld = 0;
+    size_t a_stride = 0, b_stride = 0;
+    // Products: column-major m x n, leading dimension m rounded up.
+    int product_ld = 0;
+    size_t product_stride = 0;
+  };
+  const Layout& layout() const { return layout_; }
+  const int32_t* shifts_a() const { return shift_a_.as<int32_t>(); }
+  const int32_t* shifts_b() const { return shift_b_.as<int32_t>(); }
+  const int8_t* residues_a() const { return res_a_.as<int8_t>(); }
+  const int8_t* residues_b() const { return res_b_.as<int8_t>(); }
+  const int32_t* products() const { return p32_.as<int32_t>(); }
+  const uint8_t* reduced() const { return r8_.as<uint8_t>(); }
+
+ private:
+  // Events 0..2: start, after scaling, after residues. Then two per modulus
+  // (after the product, after the reduction) and one at the end.
+  static constexpr int kMaxEvents = 3 + 2 * kMaxModuli + 1;
+
+  Status init();
+  Status reserve(int m, int n, int k, const Options& options);
+  Status mark(bool profile);  // record the next event
+
+  cublasHandle_t handle_ = nullptr;
+  cudaEvent_t events_[kMaxEvents] = {};
+  int num_events_ = 0;
+  int profiled_moduli_ = 0;
+  bool used_native_ = false;
+  Layout layout_;
+
+  DeviceBuffer partial_, exponent_a_, exponent_b_, flag_;  // scaling
+  DeviceBuffer shift_a_, shift_b_, res_a_, res_b_, p32_, r8_;
+};
+
+}  // namespace ozgemm
