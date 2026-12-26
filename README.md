@@ -12,7 +12,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 
 ## Results so far
 
-![Time of each phase relative to native DGEMM](docs/figures/phases.svg)
+![Rate of the three backends and time saved by fusion against the inner dimension](docs/figures/k_sweep.svg)
 
 Throughput in TFLOPS of the three backends with 16 moduli on an A100-SXM4-80GB,
 uniform random matrices:
@@ -34,8 +34,15 @@ products of all moduli in one kernel launch. The two CUTLASS backends pick the f
 of six kernel variants for each shape, always the same one for both. How well the
 saving was predicted beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
 
+Without fusion, the step from INT32 to UINT8 is a separate kernel. With fusion it
+disappears:
+
+![Time of each step relative to native DGEMM, without and with fusion](docs/figures/phases.svg)
+
 Compared with two other Ozaki-II libraries on the same GPU and the same matrices,
 16 moduli, m = n = k. Bold: fastest emulation.
+
+![Throughput of three Ozaki-II libraries against the matrix size](docs/figures/throughput.svg)
 
 | n | Native DGEMM | This library, `fused` | GEMMul8 | fp64-emu |
 |---|---|---|---|---|
@@ -73,6 +80,8 @@ number of moduli whose largest error is no larger than that of native DGEMM, for
 |---|---|---|---|---|---|---|---|---|---|
 | Error relative to abs(A) abs(B) | 15 | 15 | 14 | 16 | 17 | 18 | 19 | 20 | none |
 | Error relative to the exact entry | 15 | 16 | 15 | 15 | 16 | 17 | 16 | 18 | 20 |
+
+![Largest error against the spread of the exponents for 14 to 20 moduli](docs/figures/accuracy.svg)
 
 - "none": not even the maximum of 20 moduli is enough.
 - The default of 16 moduli is enough up to phi = 1.5.
@@ -161,6 +170,12 @@ python3 tools/tune_kernels.py results/<job id>/variants.csv
 
 This updates `tools/tuned_kernels.csv`, from which the build generates the selection.
 The list of variants is in `tools/gen_kernel_variants.py`.
+
+To draw all figures from the stored results (needs matplotlib 3.6 or newer):
+
+```bash
+python3 scripts/plot_all.py
+```
 
 `toolchain_check` multiplies INT8 matrices with cuBLAS and with a CUTLASS
 kernel, and requires both to match a CPU result exactly.
