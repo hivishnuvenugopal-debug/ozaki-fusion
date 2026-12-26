@@ -1,9 +1,10 @@
 # FP64 matrix multiplication on INT8 Tensor Cores
 
 A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
-A100. **Work in progress:** the emulated DGEMM works with cuBLAS doing the
-INT8 products, and matches an exact reference bit for bit. The fused kernel that
-it will be compared with is next.
+A100. **Work in progress:** the emulated DGEMM works with three backends for the
+INT8 products: cuBLAS, a CUTLASS kernel, and the same CUTLASS kernel with the modular
+reduction fused into it. All three match an exact reference bit for bit. Their speed
+is compared next.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 [docs/TASKS.md](docs/TASKS.md) for progress.
@@ -12,7 +13,7 @@ See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 
 ![Time of each phase relative to native DGEMM](docs/figures/phases.svg)
 
-Throughput in TFLOPS on an A100-SXM4-80GB, uniform random matrices, m = n = k:
+Throughput in TFLOPS with the cuBLAS backend on an A100-SXM4-80GB, uniform random matrices, m = n = k:
 
 | n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
 |---|---|---|---|---|
@@ -32,7 +33,8 @@ how widely the exponents are spread; a full study follows.
 #include "ozgemm/dgemm.h"
 
 ozgemm::Dgemm gemm;        // keeps its workspace between calls
-ozgemm::Options options;   // 16 moduli by default
+ozgemm::Options options;   // 16 moduli and cuBLAS by default
+options.backend = ozgemm::Backend::kFused;  // or kCublas, kUnfused
 // C = alpha * A * B + beta * C, column-major matrices in GPU memory
 ozgemm::Status status = gemm.run(m, n, k, alpha, a, lda, b, ldb, beta, c, ldc, options);
 ```

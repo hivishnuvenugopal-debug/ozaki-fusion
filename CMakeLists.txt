@@ -79,10 +79,10 @@ add_dependencies(ozgemm_headers ozgemm_tables)
 # ---- Library -------------------------------------------------------------------
 # DGEMM on INT8 products. Position-independent code lets the shared test library
 # below include it.
-add_library(ozgemm STATIC src/dgemm.cu src/kernels.cu)
+add_library(ozgemm STATIC src/dgemm.cu src/kernels.cu src/cutlass_kernels.cu)
 set_target_properties(ozgemm PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(ozgemm PUBLIC ozgemm_headers CUDA::cublas
-                             PRIVATE ozgemm_options)
+                             PRIVATE ozgemm_options ozgemm_cutlass)
 
 # ---- Benchmark harness ---------------------------------------------------------
 # NVML reads the clock speed and throttle state during a measurement.

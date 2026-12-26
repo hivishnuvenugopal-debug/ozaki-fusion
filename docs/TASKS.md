@@ -60,16 +60,16 @@ records 36 of them. Totals are always measured without profiling.
 - [x] 3.1 Stock CUTLASS INT8 GEMM on SM80, compared with cuBLAS
 - [x] 3.2 Custom output operator: Barrett reduction in registers, UINT8 store
 - [x] 3.3 Pass the modulus as a runtime parameter, so one kernel serves all moduli
-- [ ] 3.4 Connect it as the `fused` backend behind the same API, and the same kernel
+- [x] 3.4 Connect it as the `fused` backend behind the same API, and the same kernel
       without fusion as `unfused`
-- [ ] 3.5 Bit-exact tests of both against the `cublas` backend
+- [x] 3.5 Bit-exact tests of both against the `cublas` backend
 - [ ] 3.6 Nsight Compute profile: HBM traffic, Tensor Core use, register spills
 - [ ] 3.7 Measure P_fused and P_cublas, compute k*, and write the prediction down
 - [ ] 3.8 Decision: if k* < 1024, start Day 4 by tuning the multiply loop
 
 | Success measure | Target | Result |
 |---|---|---|
-| Fused output vs `cublas` backend | Bit-exact for every modulus and test size | Kernel alone: 0 differences for all 20 moduli, 12 cases each. Backend: task 3.5 |
+| Fused output vs `cublas` backend | Bit-exact for every modulus and test size | 0 differences. All three backends also match the exact reference |
 | Output traffic per element per modulus | 1 byte written, against 4 written + 4 read + 1 written | |
 | Register spills | None | 0 bytes, fused and unfused (230 registers per thread) |
 | Multiply loop efficiency | At least 90% of cuBLAS INT8 at n = 8192 | INT32 kernels of 3.1: 126% (128x128x64, 5 stages) |

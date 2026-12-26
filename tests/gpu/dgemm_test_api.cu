@@ -27,13 +27,15 @@ extern "C" {
 //   a_res[N][m][k]      INT8 residues of A, each row contiguous
 //   b_res[N][n][k]      INT8 residues of B, each column contiguous
 //   p32, r8 [N][n][m]   products, each column contiguous
+// `backend` is the number of an ozgemm::Backend. The fused one has no INT32
+// products and leaves p32 unchanged.
 // Returns the ozgemm::Status, or 100 if a transfer failed.
-int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
+int oz_run(int backend, int m, int n, int k, int num_moduli, double alpha, const double* a,
            int lda, const double* b, int ldb, double beta, double* c, int ldc,
            int* used_native, int32_t* s, int32_t* t, int8_t* a_res, int8_t* b_res,
            int32_t* p32, uint8_t* r8) {
   // Reusing one object also tests that a workspace left over from a larger or
-  // smaller call does no harm.
+  // smaller call, or from another backend, does no harm.
   static ozgemm::Dgemm gemm;
   double *da = nullptr, *db = nullptr, *dc = nullptr;
   const size_t na = size_t(lda) * k, nb = size_t(ldb) * n, nc = size_t(ldc) * n;
@@ -44,6 +46,7 @@ int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
             cudaMemcpy(db, b, nb * 8, cudaMemcpyHostToDevice) == cudaSuccess &&
             cudaMemcpy(dc, c, nc * 8, cudaMemcpyHostToDevice) == cudaSuccess;
   ozgemm::Options options;
+  options.backend = static_cast<ozgemm::Backend>(backend);
   options.num_moduli = num_moduli;
   options.keep_products = true;
   ozgemm::Status status = ozgemm::Status::kSuccess;
@@ -56,6 +59,7 @@ int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
   if (ok && status == ozgemm::Status::kSuccess && !gemm.used_native() &&
       m > 0 && n > 0) {
     const auto& w = gemm.layout();
+    const bool has_products = options.backend != ozgemm::Backend::kFused;
     ok = fetch(s, m, 1, gemm.shifts_a(), m) == cudaSuccess &&
          fetch(t, n, 1, gemm.shifts_b(), n) == cudaSuccess;
     for (int q = 0; ok && q < num_moduli; ++q) {
@@ -64,8 +68,9 @@ int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
                  w.residue_ld) == cudaSuccess &&
            fetch(b_res + q * nk, k, n, gemm.residues_b() + q * w.b_stride,
                  w.residue_ld) == cudaSuccess &&
-           fetch(p32 + q * mn, m, n, gemm.products() + q * w.product_stride,
-                 w.product_ld) == cudaSuccess &&
+           (!has_products ||
+            fetch(p32 + q * mn, m, n, gemm.products() + q * w.product_stride,
+                  w.product_ld) == cudaSuccess) &&
            fetch(r8 + q * mn, m, n, gemm.reduced() + q * w.product_stride,
                  w.product_ld) == cudaSuccess;
     }
@@ -73,6 +78,28 @@ int oz_run(int m, int n, int k, int num_moduli, double alpha, const double* a,
   cudaFree(da);
   cudaFree(db);
   cudaFree(dc);
+  return ok ? static_cast<int>(status) : 100;
+}
+
+// Phase times of a profiled n x n x n call, in the order of ozgemm::PhaseTimes.
+// The matrices are zero, which does not change the amount of work.
+int oz_phases(int backend, int n, int num_moduli, double* times) {
+  double* x = nullptr;
+  const size_t bytes = size_t(n) * n * sizeof(double);
+  if (cudaMalloc(&x, 2 * bytes) != cudaSuccess) return 100;
+  bool ok = cudaMemset(x, 0, 2 * bytes) == cudaSuccess;
+  ozgemm::Dgemm gemm;
+  ozgemm::Options options;
+  options.backend = static_cast<ozgemm::Backend>(backend);
+  options.num_moduli = num_moduli;
+  options.profile = true;
+  ozgemm::PhaseTimes t;
+  ozgemm::Status status =
+      gemm.run(n, n, n, 1.0, x, n, x, n, 0.0, x + size_t(n) * n, n, options);
+  if (status == ozgemm::Status::kSuccess) status = gemm.phase_times(&t);
+  const double all[] = {t.scale, t.residues, t.gemm, t.reduce, t.crt, t.total};
+  for (int i = 0; i < 6; ++i) times[i] = all[i];
+  ok = cudaFree(x) == cudaSuccess && ok;
   return ok ? static_cast<int>(status) : 100;
 }
 

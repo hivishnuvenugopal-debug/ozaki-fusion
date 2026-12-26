@@ -41,6 +41,15 @@ const char* status_text(Status s) {
   return "unknown";
 }
 
+const char* backend_name(Backend b) {
+  switch (b) {
+    case Backend::kCublas: return "cublas";
+    case Backend::kUnfused: return "unfused";
+    case Backend::kFused: return "fused";
+  }
+  return "unknown";
+}
+
 Status DeviceBuffer::reserve(size_t bytes) {
   if (bytes <= bytes_) return Status::kSuccess;
   // Release first, so that old and new memory are not needed at the same time.
@@ -73,7 +82,10 @@ Status Dgemm::reserve(int m, int n, int k, const Options& options) {
   layout_.product_ld = round_up(m, 64);
   layout_.product_stride = size_t(layout_.product_ld) * n;
 
-  const size_t kept = options.keep_products ? moduli : 1;
+  // INT32 products: none, one that is reused, or one per modulus.
+  const size_t kept = options.backend == Backend::kFused ? 0
+                      : options.keep_products            ? moduli
+                                                         : 1;
   OZGEMM_TRY(partial_.reserve(8 * scaling_workspace(m > n ? m : n, k)));
   OZGEMM_TRY(flag_.reserve(sizeof(int32_t)));
   OZGEMM_TRY(exponent_a_.reserve(m * sizeof(int32_t)));
@@ -152,9 +164,8 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
                   layout_.residue_ld, layout_.b_stride);
   OZGEMM_TRY(mark(options.profile));
 
-  // Steps 3 and 4 for each modulus. The INT32 product is written to memory by
-  // cuBLAS and read again by the reduction. This is the round trip that a fused
-  // kernel avoids.
+  // Steps 3 and 4 for each modulus. Without fusion, the INT32 product is written to
+  // memory and read again by the reduction. The fused kernel avoids this round trip.
   const int32_t one = 1, zero = 0;
   // cuBLAS 13.3 returns "not supported" for many INT8 shapes, even if all sizes
   // are multiples of 4 or 8. Tried on several thousand shapes, it accepted every
@@ -163,23 +174,41 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
   //     are 0 and cannot cause an overflow.
   //  m: the added rows of A hold arbitrary values. Their results land in the
   //     padding rows of the product, which are never used.
+  // The CUTLASS kernels read and write 16 bytes at a time and need the same padding.
   const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
   for (int q = 0; q < num_moduli; ++q) {
+    const int8_t* res_a = res_a_.as<int8_t>() + q * layout_.a_stride;
+    const int8_t* res_b = res_b_.as<int8_t>() + q * layout_.b_stride;
+    uint8_t* r = r8_.as<uint8_t>() + q * layout_.product_stride;
+    if (options.backend == Backend::kFused) {
+      if (!launch_fused_product(padded_m, n, padded_k, res_a, res_b,
+                                layout_.residue_ld, r, layout_.product_ld, *table,
+                                q)) {
+        return Status::kCudaError;
+      }
+      OZGEMM_TRY(mark(options.profile));
+      continue;
+    }
+
     const size_t kept = options.keep_products ? q : 0;
     int32_t* p = p32_.as<int32_t>() + kept * layout_.product_stride;
-    // The residues of A are stored transposed (k is contiguous).
-    OZGEMM_TRY(from(cublasGemmEx(
-        handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k,
-        &one,
-        res_a_.as<int8_t>() + q * layout_.a_stride, CUDA_R_8I, layout_.residue_ld,
-        res_b_.as<int8_t>() + q * layout_.b_stride, CUDA_R_8I, layout_.residue_ld,
-        &zero, p, CUDA_R_32I, layout_.product_ld, CUBLAS_COMPUTE_32I,
-        CUBLAS_GEMM_DEFAULT)));
+    if (options.backend == Backend::kUnfused) {
+      if (!launch_unfused_product(padded_m, n, padded_k, res_a, res_b,
+                                  layout_.residue_ld, p, layout_.product_ld)) {
+        return Status::kCudaError;
+      }
+    } else {
+      // The residues of A are stored transposed (k is contiguous).
+      OZGEMM_TRY(from(cublasGemmEx(
+          handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k, &one, res_a,
+          CUDA_R_8I, layout_.residue_ld, res_b, CUDA_R_8I, layout_.residue_ld, &zero,
+          p, CUDA_R_32I, layout_.product_ld, CUBLAS_COMPUTE_32I,
+          CUBLAS_GEMM_DEFAULT)));
+    }
     OZGEMM_TRY(mark(options.profile));
     // The padding rows are reduced too. Their values are never used.
-    launch_reduce(p, r8_.as<uint8_t>() + q * layout_.product_stride,
-                  layout_.product_stride, table->modulus[q], table->barrett_mu[q],
-                  table->barrett_offset[q]);
+    launch_reduce(p, r, layout_.product_stride, table->modulus[q],
+                  table->barrett_mu[q], table->barrett_offset[q]);
     OZGEMM_TRY(mark(options.profile));
   }
 
@@ -188,7 +217,10 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
              shift_a_.as<int32_t>(), shift_b_.as<int32_t>(), *table, alpha, beta, c,
              ldc);
   OZGEMM_TRY(mark(options.profile));
-  if (options.profile) profiled_moduli_ = num_moduli;
+  if (options.profile) {
+    profiled_moduli_ = num_moduli;
+    profiled_fused_ = options.backend == Backend::kFused;
+  }
   return from(cudaGetLastError());
 }
 
@@ -206,9 +238,13 @@ Status Dgemm::phase_times(PhaseTimes* out) {
   out->scale = seconds(0, 1);
   out->residues = seconds(1, 2);
   int e = 2;
-  for (int q = 0; q < profiled_moduli_; ++q, e += 2) {
+  for (int q = 0; q < profiled_moduli_; ++q) {
     out->gemm += seconds(e, e + 1);
-    out->reduce += seconds(e + 1, e + 2);
+    ++e;
+    if (!profiled_fused_) {
+      out->reduce += seconds(e, e + 1);
+      ++e;
+    }
   }
   out->crt = seconds(e, e + 1);
   out->total = seconds(0, e + 1);

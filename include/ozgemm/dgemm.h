@@ -29,16 +29,29 @@ enum class Status {
 
 const char* status_text(Status s);
 
+// How the product of each modulus is computed. The results are identical bit for
+// bit; only the speed differs.
+enum class Backend {
+  kCublas,   // cuBLAS writes INT32 sums, a second kernel reduces them
+  kUnfused,  // the same two steps, but with the CUTLASS kernel of kFused
+  kFused,    // CUTLASS kernel that reduces the sums before writing UINT8
+};
+
+const char* backend_name(Backend b);  // "cublas", "unfused" or "fused"
+
 struct Options {
   // More moduli keep more bits but cost one more INT8 product each. 16 keep
   // about 55 bits per entry at k = 16384, slightly more than FP64 has.
   int num_moduli = 16;
 
+  Backend backend = Backend::kCublas;
+
   // Measure each phase with GPU events; read the result with phase_times().
   bool profile = false;
 
   // Keep the INT32 product of every modulus instead of reusing one buffer.
-  // Only for tests, because it needs num_moduli times the memory.
+  // Only for tests, because it needs num_moduli times the memory. The fused
+  // backend has no INT32 products and ignores this.
   bool keep_products = false;
 };
 
@@ -46,8 +59,8 @@ struct Options {
 struct PhaseTimes {
   double scale = 0;     // norms, shifts and the NaN/Inf check
   double residues = 0;  // FP64 to INT8
-  double gemm = 0;      // INT8 products, all moduli
-  double reduce = 0;    // INT32 to UINT8, all moduli
+  double gemm = 0;      // INT8 products, all moduli; includes reduction if fused
+  double reduce = 0;    // INT32 to UINT8, all moduli; 0 if fused
   double crt = 0;       // reconstruction and rounding to FP64
   double total = 0;     // first to last event, including gaps between phases
 };
@@ -113,12 +126,13 @@ class Dgemm {
   const int32_t* shifts_b() const { return shift_b_.as<int32_t>(); }
   const int8_t* residues_a() const { return res_a_.as<int8_t>(); }
   const int8_t* residues_b() const { return res_b_.as<int8_t>(); }
+  // Not available after a call with the fused backend.
   const int32_t* products() const { return p32_.as<int32_t>(); }
   const uint8_t* reduced() const { return r8_.as<uint8_t>(); }
 
  private:
-  // Events 0..2: start, after scaling, after residues. Then two per modulus
-  // (after the product, after the reduction) and one at the end.
+  // Events 0..2: start, after scaling, after residues. Then for each modulus one
+  // after the product and, unless fused, one after the reduction. One at the end.
   static constexpr int kMaxEvents = 3 + 2 * kMaxModuli + 1;
 
   Status init();
@@ -129,6 +143,7 @@ class Dgemm {
   cudaEvent_t events_[kMaxEvents] = {};
   int num_events_ = 0;
   int profiled_moduli_ = 0;
+  bool profiled_fused_ = false;
   bool used_native_ = false;
   Layout layout_;
 

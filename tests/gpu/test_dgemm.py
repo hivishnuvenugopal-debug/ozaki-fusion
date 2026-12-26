@@ -3,7 +3,8 @@
 Usage: test_dgemm.py PATH_TO_LIBRARY [unittest options]
 
 Every stage is compared bit for bit: shifts, residues, INT32 products, UINT8
-residues and the final FP64 result. The GPU may choose a shift one smaller than
+residues and the final FP64 result. All three backends run on the same inputs;
+the fused one has no INT32 products to compare. The GPU may choose a shift one smaller than
 the reference (its norms are rounded up), so the reference is run with the
 shifts of the GPU.
 """
@@ -23,6 +24,7 @@ import ozaki2 as oz  # noqa: E402  (needs the path set above)
 lib = None  # loaded in main
 
 SUCCESS, INVALID_ARGUMENT = 0, 1  # values of ozgemm::Status
+BACKENDS = ("cublas", "unfused", "fused")  # in the order of ozgemm::Backend
 
 
 def pointer(x):
@@ -34,7 +36,8 @@ def bits(x):
     return np.asarray(x, dtype=np.float64).view(np.uint64)
 
 
-def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0):
+def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0,
+             backend="cublas"):
     """Call the library. `pad` is added to every leading dimension."""
     m, k = a.shape
     n = b.shape[1]
@@ -55,7 +58,7 @@ def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0):
     p32 = np.zeros((num_moduli, n, m), np.int32)
     r8 = np.zeros((num_moduli, n, m), np.uint8)
     status = lib.oz_run(
-        m, n, k, num_moduli, ctypes.c_double(alpha), pointer(pa), m + pad,
+        BACKENDS.index(backend), m, n, k, num_moduli, ctypes.c_double(alpha), pointer(pa), m + pad,
         pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
         ctypes.byref(native), pointer(s), pointer(t), pointer(a_res),
         pointer(b_res), pointer(p32), pointer(r8))
@@ -76,22 +79,31 @@ class DgemmTest(unittest.TestCase):
 
     def check_all_stages(self, a, b, num_moduli, pad=0):
         got = gpu_gemm(a, b, num_moduli, pad=pad)
-        self.assertEqual((got["status"], got["native"]), (SUCCESS, 0))
         best = oz.compute_shifts(a, b, oz.select_moduli(num_moduli))
         for name, exact in zip("st", best):
             loss = np.array(exact) - got[name]
             self.assertTrue(((loss == 0) | (loss == 1)).all(), (name, loss))
         want = oz.ozaki2_gemm(a, b, num_moduli, shifts=(got["s"], got["t"]))
-        for stage in ("a_res", "b_res", "p32", "r8"):
-            for q, w in enumerate(want[stage]):
-                np.testing.assert_array_equal(got[stage][q], w, f"{stage} {q}")
-        np.testing.assert_array_equal(bits(got["c"]), bits(want["c"]), "result")
-        return got, want
+        for backend in BACKENDS:
+            out = got if backend == "cublas" else gpu_gemm(
+                a, b, num_moduli, pad=pad, backend=backend)
+            self.assertEqual((out["status"], out["native"]), (SUCCESS, 0), backend)
+            np.testing.assert_array_equal(out["s"], want["s"], backend)
+            np.testing.assert_array_equal(out["t"], want["t"], backend)
+            for stage in ("a_res", "b_res", "p32", "r8"):
+                if (backend, stage) == ("fused", "p32"):
+                    continue
+                for q, w in enumerate(want[stage]):
+                    np.testing.assert_array_equal(out[stage][q], w,
+                                                  f"{backend} {stage} {q}")
+            np.testing.assert_array_equal(bits(out["c"]), bits(want["c"]), backend)
+        return got, want  # of the cuBLAS backend, which has all stages
 
     def test_all_stages_bit_exact(self):
         # Sizes around the tiles of the kernels (8, 32, 64, 256) and very
         # rectangular shapes. cuBLAS rejects many shapes whose m or k is
-        # not a multiple of 16, so the library has to pad them. Different m, n and k reveal swapped dimensions.
+        # not a multiple of 16, so the library has to pad them. Different m, n and
+        # k reveal swapped dimensions.
         for m, n, k in ((1, 1, 1), (17, 13, 29), (33, 65, 63), (64, 32, 64),
                         (5, 70, 257), (257, 9, 65), (3, 300, 7), (2, 3, 4097),
                         (130, 131, 66), (131, 129, 65)):
@@ -110,6 +122,34 @@ class DgemmTest(unittest.TestCase):
                 with self.subTest(shape=(m, n, k)):
                     a, b = self.inputs(m, n, k, 0.5)
                     self.check_all_stages(a, b, 2)
+
+    def test_backends_agree_on_large_matrices(self):
+        # Many tiles in every direction, too large for the exact reference. The
+        # cuBLAS backend, which the other tests compare with it, takes its place.
+        for m, n, k in ((2100, 1500, 900), (700, 2300, 3000)):
+            a, b = self.rng.random((m, k)) - 0.5, self.rng.random((k, n)) - 0.5
+            want = gpu_gemm(a, b)
+            self.assertEqual((want["status"], want["native"]), (SUCCESS, 0))
+            for backend in BACKENDS[1:]:
+                with self.subTest(shape=(m, n, k), backend=backend):
+                    got = gpu_gemm(a, b, backend=backend)
+                    self.assertEqual((got["status"], got["native"]), (SUCCESS, 0))
+                    self.assertTrue((got["r8"] == want["r8"]).all())
+                    self.assertTrue((bits(got["c"]) == bits(want["c"])).all())
+
+    def test_phase_times(self):
+        # Every phase must be measured once: the phases follow each other without
+        # gaps, so they add up to the total. 1 microsecond per event covers the
+        # resolution of the timer.
+        for backend in BACKENDS:
+            times = np.zeros(6)
+            self.assertEqual(lib.oz_phases(BACKENDS.index(backend), 512, 16,
+                                           pointer(times)), SUCCESS)
+            scale, residues, gemm, reduce, crt, total = times
+            with self.subTest(backend=backend, times=times):
+                self.assertTrue(min(scale, residues, gemm, crt) > 0)
+                self.assertEqual(reduce == 0, backend == "fused")
+                self.assertAlmostEqual(times[:5].sum(), total, delta=36e-6)
 
     def test_shifts_usually_optimal(self):
         # A shift that is one too small everywhere would pass the test above but
@@ -177,10 +217,12 @@ class DgemmTest(unittest.TestCase):
         a = self.rng.integers(-50, 50, (9, 6)).astype(float)
         b = self.rng.integers(-50, 50, (6, 5)).astype(float)
         c = self.rng.integers(-50, 50, (9, 5)).astype(float)
-        for alpha, beta in ((-0.5, 3.0), (1.0, 1.0), (2.0, 0.0), (0.0, 2.0)):
-            got = gpu_gemm(a, b, alpha=alpha, beta=beta, c=c, pad=3)
-            self.assertEqual(got["status"], SUCCESS)
-            np.testing.assert_array_equal(got["c"], alpha * (a @ b) + beta * c)
+        for backend in BACKENDS:
+            for alpha, beta in ((-0.5, 3.0), (1.0, 1.0), (2.0, 0.0), (0.0, 2.0)):
+                got = gpu_gemm(a, b, alpha=alpha, beta=beta, c=c, pad=3,
+                               backend=backend)
+                self.assertEqual(got["status"], SUCCESS)
+                np.testing.assert_array_equal(got["c"], alpha * (a @ b) + beta * c)
 
     def test_nan_and_inf_use_native(self):
         for value in (np.nan, np.inf, -np.inf):
