@@ -259,6 +259,37 @@ class DgemmTest(unittest.TestCase):
         self.assertLessEqual(ours[0], native[0])
         self.assertLessEqual(ours[1], native[1])
 
+    def test_error_measure(self):
+        # The benchmarks measure errors with twice the working precision on the GPU.
+        # Here they must agree with exact rational arithmetic, from errors far below
+        # the precision of FP64 up to useless results, and where sums cancel.
+        for phi, noise in ((0.0, 0.0), (0.5, 1e-15), (4.0, 1e-3)):
+            a, b = self.inputs(300, 7, 90, phi)
+            a[:, 45:], b[45:] = a[:, :45], -b[:45]  # the exact product is 0 ...
+            a[:, 50] *= 1 + 1e-9                    # ... and now almost
+            exact = oz.exact_product(a, b)
+            c = np.array([[oz.round_to_double(x) for x in row] for row in exact])
+            c *= 1 + noise * self.rng.random(c.shape)
+            error = np.array([[abs(float(Fraction(float(c[i, j])) - exact[i, j]))
+                               for j in range(7)] for i in range(300)])
+            norms = np.outer(np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=0))
+            want = [*oz.max_errors(c, a, b), (error / norms).max()]
+            got = np.zeros(3)
+            lib.oz_errors(300, 7, 90, pointer(np.asfortranarray(a)),
+                          pointer(np.asfortranarray(b)), pointer(np.asfortranarray(c)),
+                          pointer(got))
+            with self.subTest(phi=phi, noise=noise):
+                self.assertGreater(min(want), 0)
+                # Without noise the errors are near 1e-27 in the last two measures. There
+                # the reference's own error of about 1e-32 is just visible.
+                np.testing.assert_allclose(got, want, rtol=1e-4)
+                # One invalid entry in the middle must not go unnoticed.
+                c[150, 3] = np.nan
+                lib.oz_errors(300, 7, 90, pointer(np.asfortranarray(a)),
+                              pointer(np.asfortranarray(b)),
+                              pointer(np.asfortranarray(c)), pointer(got))
+                self.assertTrue(np.isnan(got).all())
+
     def test_alpha_beta(self):
         # Integer values keep the FP64 operations exact.
         a = self.rng.integers(-50, 50, (9, 6)).astype(float)

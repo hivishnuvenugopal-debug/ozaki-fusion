@@ -81,8 +81,7 @@ class Reference {
         const Sum& e = exact_[i * kSamples + j];
         const double d = std::fabs((column[index(i)] - e.high) - e.low) /
                          scale_[i * kSamples + j];
-        // Written so that NaN is not lost, as it would be in a plain maximum.
-        if (!(d <= worst)) worst = d;
+        ozbench::keep_largest(worst, d);
       }
     }
     return worst;

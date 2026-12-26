@@ -38,6 +38,12 @@ inline Stats summarize(std::vector<double> samples) {
           quantile(samples, 0.5),  quantile(samples, 0.75), samples.back()};
 }
 
+// Replace `worst` by `value` if that is larger or NaN. Once `worst` is NaN it stays NaN,
+// so a single invalid entry cannot be hidden by the ones after it.
+inline void keep_largest(double& worst, double value) {
+  if (value > worst || std::isnan(value)) worst = value;
+}
+
 // ---- Options -----------------------------------------------------------------
 
 // Timing options shared by all benchmarks.

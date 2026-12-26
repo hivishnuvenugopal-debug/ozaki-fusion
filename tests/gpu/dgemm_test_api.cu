@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "error_measure.h"
 #include "ozgemm/dgemm.h"
 #include "ozgemm/kernel_variants.h"
 #include "ozgemm/numerics.h"
@@ -108,6 +109,21 @@ int oz_phases(int backend, int single_launch, int n, int num_moduli, double* tim
   for (int i = 0; i < 6; ++i) times[i] = all[i];
   ok = cudaFree(x) == cudaSuccess && ok;
   return ok ? static_cast<int>(status) : 100;
+}
+
+// The error measure of the benchmarks for a product c of a (m x k) and b (k x n), all
+// without padding. Returns relative, componentwise and normwise error.
+void oz_errors(int m, int n, int k, const double* a, const double* b, const double* c,
+               double* errors) {
+  const ozbench::Buffer<double> da(size_t(m) * k), db(size_t(k) * n), dc(size_t(m) * n);
+  OZGEMM_CHECK_CUDA(cudaMemcpy(da.get(), a, da.size() * 8, cudaMemcpyHostToDevice));
+  OZGEMM_CHECK_CUDA(cudaMemcpy(db.get(), b, db.size() * 8, cudaMemcpyHostToDevice));
+  OZGEMM_CHECK_CUDA(cudaMemcpy(dc.get(), c, dc.size() * 8, cudaMemcpyHostToDevice));
+  const ozbench::Errors e =
+      ozbench::ErrorMeasure(da.get(), db.get(), m, n, k).errors(dc.get());
+  errors[0] = e.relative;
+  errors[1] = e.componentwise;
+  errors[2] = e.normwise;
 }
 
 // The arithmetic of numerics.h compiled for the CPU.

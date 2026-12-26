@@ -92,9 +92,7 @@ double column_difference(const Buffer<double>& x, const Buffer<double>& y, int n
     OZGEMM_CHECK_CUDA(cudaMemcpy(b.data(), y.get() + offset, n * sizeof(double),
                                  cudaMemcpyDeviceToHost));
     for (int i = 0; i < n; ++i) {
-      // Written so that NaN is not lost, as it would be in a plain maximum.
-      const double d = std::fabs(a[i] - b[i]);
-      if (!(d <= difference)) difference = d;
+      ozbench::keep_largest(difference, std::fabs(a[i] - b[i]));
       largest = std::max(largest, std::fabs(b[i]));
     }
   }

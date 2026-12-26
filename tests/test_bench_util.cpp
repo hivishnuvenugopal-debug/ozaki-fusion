@@ -45,6 +45,17 @@ void test_stats() {
   EXPECT(rejects([] { ozbench::summarize({}); }));
 }
 
+void test_keep_largest() {
+  double worst = 0;
+  ozbench::keep_largest(worst, 2);
+  ozbench::keep_largest(worst, 1);
+  EXPECT(worst == 2);
+  // NaN must stay, whatever follows.
+  ozbench::keep_largest(worst, NAN);
+  ozbench::keep_largest(worst, 3);
+  EXPECT(std::isnan(worst));
+}
+
 void test_options() {
   const char* args[] = {"prog", "--reps", "2000", "--sizes", "1,2",
                         "--warmup", "0.5", "--min-time", "2", "--csv", "x.csv"};
@@ -79,6 +90,7 @@ void test_csv() {
 
 int main() {
   test_stats();
+  test_keep_largest();
   test_options();
   test_list();
   test_csv();

@@ -150,6 +150,10 @@ add_executable(bench_variants bench/bench_variants.cu)
 target_link_libraries(bench_variants PRIVATE ozgemm ozgemm_bench)
 target_include_directories(bench_variants PRIVATE src)
 
+# Errors for inputs with more and more widely spread exponents.
+add_executable(bench_accuracy bench/bench_accuracy.cu)
+target_link_libraries(bench_accuracy PRIVATE ozgemm ozgemm_bench)
+
 # This library against GEMMul8 and fp64-emu. Off by default, because it needs
 # their sources and PyTorch.
 option(OZGEMM_COMPARE "Build bench_compare; needs scripts/build_competitors.sh" OFF)
@@ -182,6 +186,7 @@ set_tests_properties(bench_util PROPERTIES LABELS cpu)
 # Compares every stage of the library with the Python reference.
 add_library(ozgemm_test_api SHARED tests/gpu/dgemm_test_api.cu)
 target_link_libraries(ozgemm_test_api PRIVATE ozgemm ozgemm_options)
+target_include_directories(ozgemm_test_api PRIVATE bench)  # for the error measure
 add_test(NAME dgemm
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/gpu/test_dgemm.py
           $<TARGET_FILE:ozgemm_test_api>)
