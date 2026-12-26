@@ -107,6 +107,11 @@ target_link_libraries(bench_cublas_emulation PRIVATE ozgemm_bench CUDA::cublas)
 add_executable(bench_mma_peak bench/bench_mma_peak.cu)
 target_link_libraries(bench_mma_peak PRIVATE ozgemm_bench)
 
+# CUTLASS INT8 GEMM kernels against cuBLAS, both with INT32 output.
+add_executable(bench_int8_gemm bench/bench_int8_gemm.cu)
+target_link_libraries(bench_int8_gemm PRIVATE
+  ozgemm_bench ozgemm_cutlass CUDA::cublas)
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 
