@@ -46,7 +46,7 @@ fusion is predicted to win.
 | Final FP64 result vs reference, alpha = 1, beta = 0 | Bit-exact | 0 differences |
 | Max relative error, N = 16, phi = 0.5 | No worse than native DGEMM | 6.6e-15, native 8.0e-13 (one sample, k = 2048) |
 | Worst-case operands (all -128, largest allowed k) | No INT32 overflow | Exact |
-| Phase times vs total time | Sum within 5% | **Missed for small sizes:** 1.3% or less for n >= 4096, but 6% at 2048 and 19 to 21% at 1024 |
+| Phase times vs total time | Sum within 5% | **Missed for small sizes:** 1.3% or less for n >= 4096, but 6% at 2048 and 19 to 21% at 1024. Met since Day 4: with one launch for all moduli, fewer timing events are needed, and the largest difference is 3.9% |
 | Throughput at n = 16384, N = 14 | At least 80% of GEMMul8's published 24.5 TFLOPS | 26.0 TFLOPS (106%) |
 
 The missed target comes from the measurement, not from a missing cost: every
@@ -78,6 +78,8 @@ records 36 of them. Totals are always measured without profiling.
 
 ## Day 4: tuning, comparison and accuracy
 
+- [x] Added: products of all moduli in one kernel launch, because small matrices left
+      most of the GPU idle
 - [ ] 4.1 Python generator for kernel variants (tile shape, pipeline stages), at most 6
 - [ ] 4.2 Tuning script that selects the best variant per size
 - [ ] 4.3 Key experiment: `fused`, `unfused` and `cublas`, m = n = 8192, k = 256 to 16384
@@ -93,8 +95,8 @@ records 36 of them. Totals are always measured without profiling.
 |---|---|---|
 | All generated variants | Pass the bit-exact tests | |
 | k sweep | Winner clear at each k: difference larger than the timing spread, or marked as a tie | |
-| End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested | 15.3 / 12.3, 23.7 / 18.4 and 28.8 / 22.4 TFLOPS at 2048, 4096, 8192: 24 to 29% faster |
-| End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x | 1.66x (31.1 against 18.7 TFLOPS) |
+| End-to-end speed vs own `cublas` backend, n = 2048 to 8192 | Faster at every size tested | 18.8 / 14.0, 25.0 / 19.1 and 29.2 / 22.3 TFLOPS at 2048, 4096, 8192: 31 to 35% faster |
+| End-to-end speed vs native DGEMM, n = 16384, N = 16 | At least 1.1x | 1.65x (31.1 against 18.8 TFLOPS) |
 | fp64-emu at n = 8192 | Within 10% of its published 19.62 TFLOPS, or the difference explained | 21.09 TFLOPS, 7.5% above. Native DGEMM is also 5.5% above the published value |
 | Accuracy limits | Smallest sufficient N stated for each phi | |
 | Reproducibility | One command regenerates all plots from the CSV files | |

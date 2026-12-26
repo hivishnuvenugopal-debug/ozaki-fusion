@@ -32,8 +32,8 @@ extern "C" {
 // `single_launch` is the option of the same name.
 // Returns the ozgemm::Status, or 100 if a transfer failed.
 int oz_run(int backend, int single_launch, int m, int n, int k, int num_moduli,
-           double alpha, const double* a, int lda, const double* b, int ldb, double beta, double* c, int ldc,
-           int* used_native, int32_t* s, int32_t* t, int8_t* a_res, int8_t* b_res,
+           double alpha, const double* a, int lda, const double* b, int ldb,
+           double beta, double* c, int ldc, int* used_native, int32_t* s, int32_t* t, int8_t* a_res, int8_t* b_res,
            int32_t* p32, uint8_t* r8) {
   // Reusing one object also tests that a workspace left over from a larger or
   // smaller call, or from another backend, does no harm.

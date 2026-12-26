@@ -19,31 +19,41 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30252010 | `bench_int8_gemm` again, with cuBLAS also given 32 and 256 MiB of workspace |
 | 30252456 | `bench_dgemm` with all three backends and 14 to 16 moduli, after scaling, residues and reconstruction were made faster |
 | 30252457 | `bench_compare` again with the faster steps |
+| 30252799 | `bench_dgemm` with all three backends and 14 to 16 moduli, with the products of all moduli in one kernel launch |
+| 30252800 | One launch for all moduli against one launch each (variants ending in `-each`), 16 moduli, same GPU and run |
+| 30252801 | `bench_compare` again with one launch for all moduli |
 
 ## How does this library compare with GEMMul8 and fp64-emu?
 
-It is the fastest of the three from n = 2048 on, and for every inner dimension tried
-at n = 8192. GEMMul8 is faster at n = 1024. Native DGEMM is faster than all of them at
-n = 1024 and 2048, and at k = 256. Rates in TFLOPS, job 30252457, m = n; 16 moduli
-unless stated otherwise:
+It is the fastest of the three at every size and inner dimension tried. Native DGEMM is
+still faster than all of them at n = 1024 and at k = 256. Rates in TFLOPS, job 30252801,
+m = n; 16 moduli unless stated otherwise:
 
 | Variant | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
 |---|---|---|---|---|---|---|---|---|
-| Native DGEMM | 15.5 | 17.8 | 18.7 | 19.0 | 18.8 | 16.7 | 18.5 | 18.7 |
-| This library, `fused` | 6.5 | 15.2 | 23.7 | 28.8 | 31.2 | 8.3 | 18.8 | 26.7 |
-| GEMMul8, fast mode | 8.1 | 14.4 | 19.4 | 22.5 | 23.2 | 4.9 | 12.9 | 20.6 |
-| fp64-emu, A transposed beforehand | 4.8 | 10.6 | 16.7 | 21.0 | 22.9 | 3.5 | 10.1 | 18.3 |
-| fp64-emu, standard layout | 4.5 | 8.5 | 13.2 | 16.8 | 19.0 | 3.0 | 8.2 | 14.4 |
-| This library, `fused`, 14 moduli | 7.2 | 17.0 | 26.6 | 32.7 | 35.5 | 9.1 | 20.9 | 30.2 |
-| GEMMul8, fast mode, 14 moduli | 9.1 | 16.1 | 22.0 | 25.6 | 26.5 | 5.4 | 14.5 | 23.5 |
+| Native DGEMM | 15.5 | 17.9 | 18.7 | 19.1 | 19.1 | 16.8 | 18.7 | 18.9 |
+| This library, `fused` | 10.2 | 18.9 | 25.2 | 29.4 | 31.4 | 8.5 | 19.3 | 27.3 |
+| GEMMul8, fast mode | 8.2 | 14.5 | 19.7 | 22.7 | 23.4 | 4.9 | 13.0 | 20.8 |
+| fp64-emu, A transposed beforehand | 4.8 | 10.6 | 16.8 | 21.2 | 23.1 | 3.5 | 10.2 | 18.5 |
+| fp64-emu, standard layout | 4.5 | 8.5 | 13.2 | 16.8 | 19.1 | 3.0 | 8.2 | 14.4 |
+| This library, `fused`, 14 moduli | 11.0 | 20.7 | 28.3 | 33.3 | 36.0 | 9.3 | 21.5 | 30.8 |
+| GEMMul8, fast mode, 14 moduli | 9.2 | 16.2 | 22.3 | 25.8 | 26.7 | 5.4 | 14.6 | 23.7 |
 
 - All variants use the same input memory, cuBLAS 13.3 and timing code. fp64-emu
   chooses its path itself, except for the standard layout at n = 16384 (see below).
 - GEMMul8 runs in the mode its authors recommend for most cases, with the cuBLAS
   workspace they recommend. They suggest 14 or 15 moduli.
-- **Before the steps around the products were made faster** (job 30252157), this
-  library reached 4.3, 11.1, 20.2, 26.1 and 29.2 TFLOPS for the square sizes and was
-  slower than GEMMul8 at n = 2048 as well. See the next section.
+- **This library was improved twice after the first comparison**; the other two were
+  not changed. Rates of `fused` for the square sizes:
+
+  | Job | n = 1024 | 2048 | 4096 | 8192 | 16384 |
+  |---|---|---|---|---|---|
+  | 30252157, first comparison | 4.3 | 11.1 | 20.2 | 26.1 | 29.2 |
+  | 30252457, faster steps around the products | 6.5 | 15.2 | 23.7 | 28.8 | 31.2 |
+  | 30252801, one launch for all moduli | 10.2 | 18.9 | 25.2 | 29.4 | 31.4 |
+
+  GEMMul8 was faster at n = 1024 in the first two, and at n = 2048 in the first. Both
+  changes are described below.
 - **Accuracy.** With 16 moduli, all three libraries have the same error in every
   shape, and so do this library and GEMMul8 with 14 or 15. fp64-emu with 15 has a
   larger error at n = 16384 (1.1e-17 against 3.0e-18). Largest error of 256 sampled entries, relative to |A| |B|, over all
@@ -104,6 +114,30 @@ GPU time in ms with 16 moduli and the fused backend, before (job 30251041) and a
 
 These steps are the same for all backends. With less time spent there, the share that
 fusion saves is larger than in job 30251041.
+
+## Is one launch for all moduli faster than one launch each?
+
+Yes for small matrices. Whole call in ms, 16 moduli, job 30252800, one launch each and
+one launch for all:
+
+| Backend | n = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 |
+|---|---|---|---|---|---|---|
+| `cublas` | 0.404 to 0.292 | 1.40 to 1.23 | 7.47 to 7.19 | 49.1 to 49.1 | 371 to 370 | 8.55 to 8.23 |
+| `unfused` | 0.393 to 0.275 | 1.30 to 1.14 | 6.73 to 6.38 | 41.6 to 41.4 | 295 to 297 | 8.12 to 7.79 |
+| `fused` | 0.328 to 0.211 | 1.13 to 0.920 | 5.80 to 5.52 | 38.2 to 37.9 | 282 to 282 | 4.16 to 4.06 |
+| Fusion saves, one launch each | 17% | 13% | 14% | 8% | 4% | 49% |
+| Fusion saves, one launch for all | 23% | 19% | 13% | 8% | 5% | 48% |
+
+- At n = 1024 a product consists of 64 blocks, fewer than the 108 processors of the GPU.
+  With a launch per modulus the next product only starts when the last block of the
+  previous one is done. In one launch, blocks of the next modulus fill the gap.
+- With m = n = 8192 or larger a product has at least 4096 blocks and the gaps hardly
+  matter: less than 1% for k = n, and 2 to 4% for k = 256, where each block is short.
+- The results are the same bit for bit, and the kernels still spill no registers.
+- **Memory:** without fusion, the INT32 products of all moduli now have to exist at
+  the same time: 17 GB at n = 16384 instead of 1 GB. The fused kernel needs none.
+- cuBLAS gets the same treatment through `cublasGemmStridedBatchedEx`, so that all
+  three backends stay comparable.
 
 ## What does fusion save?
 

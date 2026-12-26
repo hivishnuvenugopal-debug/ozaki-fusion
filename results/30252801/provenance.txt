@@ -1,0 +1,11 @@
+command         ./build/bench_compare --k-values 256,1024,4096
+date            2026-12-26T21:40:39+01:00
+job             30252801 on l50166
+source          c6b924a0141e7b1d6a58c318f87fe3d02745d6d9
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-e03fe4ec-3fb4-d0f5-793d-af2def398182, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 64.73 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-e03fe4ec-3fb4-d0f5-793d-af2def398182, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 57, 104.01 W, 500.00 W, 0x0000000000000000

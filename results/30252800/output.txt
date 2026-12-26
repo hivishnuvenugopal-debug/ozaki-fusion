@@ -1,0 +1,152 @@
+dgemm      native         m=1024   n=1024   k=1024   N=0       15.21 TFLOPS     0.1412 ms  spread  1.8%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-cublas-each m=1024   n=1024   k=1024   N=16      5.316 TFLOPS     0.4040 ms  spread  1.7%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-cublas     m=1024   n=1024   k=1024   N=16      7.364 TFLOPS     0.2916 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-unfused-each m=1024   n=1024   k=1024   N=16      5.458 TFLOPS     0.3934 ms  spread  0.3%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-unfused    m=1024   n=1024   k=1024   N=16      7.803 TFLOPS     0.2752 ms  spread  0.6%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-fused-each m=1024   n=1024   k=1024   N=16       6.55 TFLOPS     0.3279 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+dgemm      oz2-fused      m=1024   n=1024   k=1024   N=16      10.16 TFLOPS     0.2113 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+  cublas-each  N=16 ms: scale 0.039  residues 0.048  gemm 0.267  reduce 0.130  crt 0.034  sum 0.518 = 128.1% of total
+       largest difference from native: 2.4e-15
+  cublas       N=16 ms: scale 0.038  residues 0.049  gemm 0.120  reduce 0.059  crt 0.034  sum 0.300 = 102.9% of total
+       largest difference from native: 2.4e-15
+  unfused-each N=16 ms: scale 0.039  residues 0.048  gemm 0.254  reduce 0.126  crt 0.034  sum 0.501 = 127.3% of total
+       largest difference from native: 2.4e-15
+  unfused      N=16 ms: scale 0.037  residues 0.048  gemm 0.103  reduce 0.062  crt 0.034  sum 0.284 = 103.3% of total
+       largest difference from native: 2.4e-15
+  fused-each   N=16 ms: scale 0.038  residues 0.048  gemm 0.263  reduce 0.000  crt 0.033  sum 0.382 = 116.5% of total
+       largest difference from native: 2.4e-15
+  fused        N=16 ms: scale 0.038  residues 0.049  gemm 0.096  reduce 0.000  crt 0.033  sum 0.216 = 102.2% of total
+       largest difference from native: 2.4e-15
+dgemm      native         m=2048   n=2048   k=2048   N=0       17.82 TFLOPS     0.9641 ms  spread  0.2%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-cublas-each m=2048   n=2048   k=2048   N=16      12.27 TFLOPS     1.4002 ms  spread  1.2%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-cublas     m=2048   n=2048   k=2048   N=16      14.01 TFLOPS     1.2263 ms  spread  0.3%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-unfused-each m=2048   n=2048   k=2048   N=16      13.17 TFLOPS     1.3040 ms  spread  0.3%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-unfused    m=2048   n=2048   k=2048   N=16      15.09 TFLOPS     1.1388 ms  spread  0.3%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-fused-each m=2048   n=2048   k=2048   N=16      15.23 TFLOPS     1.1281 ms  spread  0.7%  reps 544  1395 MHz  throttle: power
+dgemm      oz2-fused      m=2048   n=2048   k=2048   N=16      18.67 TFLOPS     0.9200 ms  spread  0.2%  reps 544  1395 MHz  throttle: power
+  cublas-each  N=16 ms: scale 0.073  residues 0.157  gemm 0.945  reduce 0.222  crt 0.110  sum 1.506 = 107.6% of total
+       largest difference from native: 4.0e-15
+  cublas       N=16 ms: scale 0.078  residues 0.160  gemm 0.692  reduce 0.201  crt 0.111  sum 1.241 = 101.2% of total
+       largest difference from native: 4.0e-15
+  unfused-each N=16 ms: scale 0.072  residues 0.158  gemm 0.856  reduce 0.204  crt 0.111  sum 1.400 = 107.4% of total
+       largest difference from native: 4.0e-15
+  unfused      N=16 ms: scale 0.075  residues 0.160  gemm 0.604  reduce 0.203  crt 0.110  sum 1.153 = 101.2% of total
+       largest difference from native: 4.0e-15
+  fused-each   N=16 ms: scale 0.072  residues 0.157  gemm 0.838  reduce 0.000  crt 0.110  sum 1.176 = 104.3% of total
+       largest difference from native: 4.0e-15
+  fused        N=16 ms: scale 0.072  residues 0.158  gemm 0.584  reduce 0.000  crt 0.110  sum 0.923 = 100.3% of total
+       largest difference from native: 4.0e-15
+dgemm      native         m=4096   n=4096   k=4096   N=0       18.64 TFLOPS     7.3740 ms  spread  0.1%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-cublas-each m=4096   n=4096   k=4096   N=16       18.4 TFLOPS     7.4692 ms  spread  0.1%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-cublas     m=4096   n=4096   k=4096   N=16      19.12 TFLOPS     7.1875 ms  spread  0.2%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-unfused-each m=4096   n=4096   k=4096   N=16      20.41 TFLOPS     6.7327 ms  spread  0.4%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-unfused    m=4096   n=4096   k=4096   N=16      21.55 TFLOPS     6.3777 ms  spread  0.3%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-fused-each m=4096   n=4096   k=4096   N=16       23.7 TFLOPS     5.7994 ms  spread  0.4%  reps 91   1350 MHz  throttle: power
+dgemm      oz2-fused      m=4096   n=4096   k=4096   N=16       24.9 TFLOPS     5.5191 ms  spread  0.4%  reps 91   1350 MHz  throttle: power
+  cublas-each  N=16 ms: scale 0.176  residues 0.621  gemm 5.442  reduce 0.884  crt 0.425  sum 7.547 = 101.0% of total
+       largest difference from native: 4.9e-15
+  cublas       N=16 ms: scale 0.180  residues 0.619  gemm 5.160  reduce 0.794  crt 0.424  sum 7.177 = 99.9% of total
+       largest difference from native: 4.9e-15
+  unfused-each N=16 ms: scale 0.175  residues 0.623  gemm 4.690  reduce 0.889  crt 0.426  sum 6.804 = 101.1% of total
+       largest difference from native: 4.9e-15
+  unfused      N=16 ms: scale 0.180  residues 0.618  gemm 4.355  reduce 0.798  crt 0.425  sum 6.377 = 100.0% of total
+       largest difference from native: 4.9e-15
+  fused-each   N=16 ms: scale 0.176  residues 0.623  gemm 4.619  reduce 0.000  crt 0.430  sum 5.848 = 100.8% of total
+       largest difference from native: 4.9e-15
+  fused        N=16 ms: scale 0.176  residues 0.621  gemm 4.300  reduce 0.000  crt 0.429  sum 5.525 = 100.1% of total
+       largest difference from native: 4.9e-15
+dgemm      native         m=8192   n=8192   k=8192   N=0       18.77 TFLOPS    58.5809 ms  spread  0.8%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-cublas-each m=8192   n=8192   k=8192   N=16      22.41 TFLOPS    49.0564 ms  spread  0.2%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-cublas     m=8192   n=8192   k=8192   N=16       22.4 TFLOPS    49.0835 ms  spread  1.4%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-unfused-each m=8192   n=8192   k=8192   N=16      26.42 TFLOPS    41.6176 ms  spread  0.3%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-unfused    m=8192   n=8192   k=8192   N=16      26.54 TFLOPS    41.4358 ms  spread  0.1%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-fused-each m=8192   n=8192   k=8192   N=16      28.77 TFLOPS    38.2127 ms  spread  0.2%  reps 14   1305 MHz  throttle: power
+dgemm      oz2-fused      m=8192   n=8192   k=8192   N=16      28.97 TFLOPS    37.9474 ms  spread  0.3%  reps 14   1305 MHz  throttle: power
+  cublas-each  N=16 ms: scale 0.630  residues 2.472  gemm 41.420  reduce 3.105  crt 1.574  sum 49.201 = 100.3% of total
+       largest difference from native: 7.2e-15
+  cublas       N=16 ms: scale 0.629  residues 2.472  gemm 41.021  reduce 3.196  crt 1.577  sum 48.896 = 99.6% of total
+       largest difference from native: 7.2e-15
+  unfused-each N=16 ms: scale 0.629  residues 2.489  gemm 33.866  reduce 3.152  crt 1.612  sum 41.749 = 100.3% of total
+       largest difference from native: 7.2e-15
+  unfused      N=16 ms: scale 0.631  residues 2.486  gemm 33.370  reduce 3.203  crt 1.611  sum 41.302 = 99.7% of total
+       largest difference from native: 7.2e-15
+  fused-each   N=16 ms: scale 0.630  residues 2.494  gemm 33.497  reduce 0.000  crt 1.617  sum 38.238 = 100.1% of total
+       largest difference from native: 7.2e-15
+  fused        N=16 ms: scale 0.631  residues 2.497  gemm 33.257  reduce 0.000  crt 1.617  sum 38.002 = 100.1% of total
+       largest difference from native: 7.2e-15
+dgemm      native         m=16384  n=16384  k=16384  N=0       18.69 TFLOPS   470.7521 ms  spread  0.4%  reps 10   1350 MHz  throttle: power
+dgemm      oz2-cublas-each m=16384  n=16384  k=16384  N=16      23.73 TFLOPS   370.6679 ms  spread  0.2%  reps 10   1350 MHz  throttle: power
+dgemm      oz2-cublas     m=16384  n=16384  k=16384  N=16      23.75 TFLOPS   370.3589 ms  spread  0.2%  reps 10   1335 MHz  throttle: power
+dgemm      oz2-unfused-each m=16384  n=16384  k=16384  N=16      29.79 TFLOPS   295.2898 ms  spread  0.1%  reps 10   1290 MHz  throttle: power
+dgemm      oz2-unfused    m=16384  n=16384  k=16384  N=16      29.64 TFLOPS   296.7624 ms  spread  0.3%  reps 10   1260 MHz  throttle: power
+dgemm      oz2-fused-each m=16384  n=16384  k=16384  N=16      31.18 TFLOPS   282.0856 ms  spread  0.2%  reps 10   1290 MHz  throttle: power
+dgemm      oz2-fused      m=16384  n=16384  k=16384  N=16      31.19 TFLOPS   282.0542 ms  spread  0.1%  reps 10   1290 MHz  throttle: power
+  cublas-each  N=16 ms: scale 2.414  residues 9.866  gemm 340.031  reduce 12.574  crt 6.133  sum 371.019 = 100.1% of total
+       largest difference from native: 9.4e-15
+  cublas       N=16 ms: scale 2.412  residues 9.888  gemm 339.274  reduce 12.579  crt 6.139  sum 370.291 = 100.0% of total
+       largest difference from native: 9.4e-15
+  unfused-each N=16 ms: scale 2.413  residues 9.939  gemm 264.807  reduce 12.598  crt 6.369  sum 296.125 = 100.3% of total
+       largest difference from native: 9.4e-15
+  unfused      N=16 ms: scale 2.413  residues 9.894  gemm 264.788  reduce 12.589  crt 6.392  sum 296.076 = 99.8% of total
+       largest difference from native: 9.4e-15
+  fused-each   N=16 ms: scale 2.417  residues 9.966  gemm 263.840  reduce 0.000  crt 6.370  sum 282.592 = 100.2% of total
+       largest difference from native: 9.4e-15
+  fused        N=16 ms: scale 2.417  residues 9.979  gemm 264.737  reduce 0.000  crt 6.432  sum 283.566 = 100.5% of total
+       largest difference from native: 9.4e-15
+dgemm      native         m=8192   n=8192   k=256    N=0       16.71 TFLOPS     2.0563 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-cublas-each m=8192   n=8192   k=256    N=16      4.018 TFLOPS     8.5513 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-cublas     m=8192   n=8192   k=256    N=16      4.173 TFLOPS     8.2342 ms  spread  0.2%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-unfused-each m=8192   n=8192   k=256    N=16       4.23 TFLOPS     8.1230 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-unfused    m=8192   n=8192   k=256    N=16       4.41 TFLOPS     7.7921 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-fused-each m=8192   n=8192   k=256    N=16      8.268 TFLOPS     4.1559 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+dgemm      oz2-fused      m=8192   n=8192   k=256    N=16      8.454 TFLOPS     4.0643 ms  spread  0.1%  reps 244  1410 MHz  throttle: none
+  cublas-each  N=16 ms: scale 0.061  residues 0.085  gemm 3.539  reduce 3.421  crt 1.539  sum 8.645 = 101.1% of total
+       largest difference from native: 1.2e-15
+  cublas       N=16 ms: scale 0.060  residues 0.084  gemm 3.349  reduce 3.203  crt 1.539  sum 8.235 = 100.0% of total
+       largest difference from native: 1.2e-15
+  unfused-each N=16 ms: scale 0.060  residues 0.084  gemm 3.097  reduce 3.427  crt 1.539  sum 8.207 = 101.0% of total
+       largest difference from native: 1.2e-15
+  unfused      N=16 ms: scale 0.060  residues 0.084  gemm 2.899  reduce 3.213  crt 1.540  sum 7.797 = 100.1% of total
+       largest difference from native: 1.2e-15
+  fused-each   N=16 ms: scale 0.060  residues 0.084  gemm 2.514  reduce 0.000  crt 1.542  sum 4.200 = 101.1% of total
+       largest difference from native: 1.2e-15
+  fused        N=16 ms: scale 0.060  residues 0.084  gemm 2.382  reduce 0.000  crt 1.545  sum 4.072 = 100.2% of total
+       largest difference from native: 1.2e-15
+dgemm      native         m=8192   n=8192   k=1024   N=0       18.64 TFLOPS     7.3718 ms  spread  0.2%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-cublas-each m=8192   n=8192   k=1024   N=16      11.59 TFLOPS    11.8563 ms  spread  0.3%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-cublas     m=8192   n=8192   k=1024   N=16      11.93 TFLOPS    11.5168 ms  spread  0.2%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-unfused-each m=8192   n=8192   k=1024   N=16      12.23 TFLOPS    11.2383 ms  spread  0.4%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-unfused    m=8192   n=8192   k=1024   N=16      12.55 TFLOPS    10.9470 ms  spread  0.2%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-fused-each m=8192   n=8192   k=1024   N=16      18.78 TFLOPS     7.3170 ms  spread  0.1%  reps 70   1365 MHz  throttle: power
+dgemm      oz2-fused      m=8192   n=8192   k=1024   N=16      19.15 TFLOPS     7.1778 ms  spread  0.1%  reps 70   1365 MHz  throttle: power
+  cublas-each  N=16 ms: scale 0.105  residues 0.304  gemm 6.631  reduce 3.345  crt 1.541  sum 11.926 = 100.6% of total
+       largest difference from native: 2.4e-15
+  cublas       N=16 ms: scale 0.104  residues 0.305  gemm 6.346  reduce 3.203  crt 1.548  sum 11.506 = 99.9% of total
+       largest difference from native: 2.4e-15
+  unfused-each N=16 ms: scale 0.104  residues 0.305  gemm 5.972  reduce 3.376  crt 1.546  sum 11.303 = 100.6% of total
+       largest difference from native: 2.4e-15
+  unfused      N=16 ms: scale 0.104  residues 0.304  gemm 5.778  reduce 3.197  crt 1.546  sum 10.929 = 99.8% of total
+       largest difference from native: 2.4e-15
+  fused-each   N=16 ms: scale 0.104  residues 0.304  gemm 5.406  reduce 0.000  crt 1.550  sum 7.365 = 100.7% of total
+       largest difference from native: 2.4e-15
+  fused        N=16 ms: scale 0.103  residues 0.304  gemm 5.231  reduce 0.000  crt 1.559  sum 7.197 = 100.3% of total
+       largest difference from native: 2.4e-15
+dgemm      native         m=8192   n=8192   k=4096   N=0       18.68 TFLOPS    29.4301 ms  spread  0.0%  reps 25   1320 MHz  throttle: power
+dgemm      oz2-cublas-each m=8192   n=8192   k=4096   N=16      20.17 TFLOPS    27.2494 ms  spread  0.3%  reps 25   1320 MHz  throttle: power
+dgemm      oz2-cublas     m=8192   n=8192   k=4096   N=16       20.3 TFLOPS    27.0770 ms  spread  0.2%  reps 25   1320 MHz  throttle: power
+dgemm      oz2-unfused-each m=8192   n=8192   k=4096   N=16      22.73 TFLOPS    24.1836 ms  spread  0.3%  reps 25   1320 MHz  throttle: power
+dgemm      oz2-unfused    m=8192   n=8192   k=4096   N=16      22.97 TFLOPS    23.9300 ms  spread  0.3%  reps 25   1335 MHz  throttle: power
+dgemm      oz2-fused-each m=8192   n=8192   k=4096   N=16      26.69 TFLOPS    20.5952 ms  spread  0.3%  reps 25   1335 MHz  throttle: power
+dgemm      oz2-fused      m=8192   n=8192   k=4096   N=16      26.88 TFLOPS    20.4552 ms  spread  0.2%  reps 25   1335 MHz  throttle: power
+  cublas-each  N=16 ms: scale 0.328  residues 1.231  gemm 21.032  reduce 3.160  crt 1.574  sum 27.325 = 100.3% of total
+       largest difference from native: 4.6e-15
+  cublas       N=16 ms: scale 0.328  residues 1.227  gemm 20.760  reduce 3.202  crt 1.584  sum 27.100 = 100.1% of total
+       largest difference from native: 4.6e-15
+  unfused-each N=16 ms: scale 0.326  residues 1.229  gemm 17.912  reduce 3.182  crt 1.583  sum 24.232 = 100.2% of total
+       largest difference from native: 4.6e-15
+  unfused      N=16 ms: scale 0.328  residues 1.227  gemm 17.549  reduce 3.209  crt 1.590  sum 23.903 = 99.9% of total
+       largest difference from native: 4.6e-15
+  fused-each   N=16 ms: scale 0.326  residues 1.228  gemm 17.449  reduce 0.000  crt 1.591  sum 20.594 = 100.0% of total
+       largest difference from native: 4.6e-15
+  fused        N=16 ms: scale 0.327  residues 1.228  gemm 17.300  reduce 0.000  crt 1.598  sum 20.453 = 100.0% of total
+       largest difference from native: 4.6e-15
