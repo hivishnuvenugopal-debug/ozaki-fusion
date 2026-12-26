@@ -1,0 +1,11 @@
+command         scripts/run_fp64_emu_benchmark.sh
+date            2026-12-26T20:50:32+01:00
+job             30252009 on l50054
+source          f90a6dabc6e1b23201d740aa44078bb6721da656
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9f4f14e2-aaae-beb8-d528-bbb68fd1fff3, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 69.29 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9f4f14e2-aaae-beb8-d528-bbb68fd1fff3, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 53, 105.05 W, 500.00 W, 0x0000000000000000

@@ -32,6 +32,22 @@ The last column compares `fused` with `unfused`, which differ in nothing else. T
 rest of the gain over `cublas` comes from a faster multiply loop. How well this was
 predicted beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
 
+Compared with two other Ozaki-II libraries on the same GPU and the same matrices,
+16 moduli, m = n = k. Bold: fastest emulation.
+
+| n | Native DGEMM | This library, `fused` | GEMMul8 | fp64-emu |
+|---|---|---|---|---|
+| 1024 | 15.5 | 4.3 | **8.2** | 4.8 |
+| 2048 | 17.8 | 11.1 | **14.4** | 10.6 |
+| 4096 | 18.9 | **20.2** | 19.4 | 16.6 |
+| 8192 | 18.9 | **26.1** | 22.4 | 20.9 |
+| 16384 | 18.8 | **29.2** | 23.1 | 22.8 |
+
+All three have the same error. For fp64-emu one input was transposed beforehand, as
+in its published numbers. At small sizes this library loses because of the steps
+around the INT8 products. Settings and details:
+[results/README.md](results/README.md).
+
 Fewer moduli are faster and less accurate. With the cuBLAS backend, m = n = k:
 
 | n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
@@ -86,6 +102,13 @@ scripts/build.sh
 ```
 
 The first run downloads CUTLASS (about 250 MB) and needs internet access.
+
+The comparison with GEMMul8 and fp64-emu also needs their sources and PyTorch:
+
+```bash
+scripts/build_competitors.sh            # on a login node, about 15 minutes, 10 GB
+scripts/build.sh -DOZGEMM_COMPARE=ON    # adds bench_compare
+```
 
 ## Test and benchmark
 

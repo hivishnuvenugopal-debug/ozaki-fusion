@@ -1,0 +1,95 @@
+128x256x64-p3-s1     226 registers per thread, 0 bytes spilled, 72 KiB shared memory
+128x256x64-p3-s8     226 registers per thread, 0 bytes spilled, 72 KiB shared memory
+256x128x64-p3-s8     226 registers per thread, 0 bytes spilled, 72 KiB shared memory
+128x256x128-p3-s8    242 registers per thread, 0 bytes spilled, 144 KiB shared memory
+128x128x64-p5-s8     230 registers per thread, 0 bytes spilled, 80 KiB shared memory
+128x128x128-p4-s8    242 registers per thread, 0 bytes spilled, 128 KiB shared memory
+all kernels match cuBLAS bit for bit
+int8_gemm  cublas         m=1024   n=1024   k=1024   N=1       94.56 TOPS       0.0227 ms  spread  1.1%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-swapped m=1024   n=1024   k=1024   N=1       93.92 TOPS       0.0229 ms  spread  2.4%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s1 m=1024   n=1024   k=1024   N=1        69.1 TOPS       0.0311 ms  spread  0.7%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s8 m=1024   n=1024   k=1024   N=1       69.27 TOPS       0.0310 ms  spread  0.6%  reps 1000 1410 MHz  throttle: none
+int8_gemm  256x128x64-p3-s8 m=1024   n=1024   k=1024   N=1       69.72 TOPS       0.0308 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x128-p3-s8 m=1024   n=1024   k=1024   N=1       67.59 TOPS       0.0318 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x64-p5-s8 m=1024   n=1024   k=1024   N=1       94.64 TOPS       0.0227 ms  spread  0.7%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x128-p4-s8 m=1024   n=1024   k=1024   N=1       92.09 TOPS       0.0233 ms  spread  0.9%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-32MiB   m=1024   n=1024   k=1024   N=1       93.82 TOPS       0.0229 ms  spread  2.3%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-256MiB  m=1024   n=1024   k=1024   N=1       94.39 TOPS       0.0227 ms  spread  1.2%  reps 1000 1410 MHz  throttle: none
+  speed relative to cuBLAS:  cublas-swapped 0.993  128x256x64-p3-s1 0.731  128x256x64-p3-s8 0.733  256x128x64-p3-s8 0.737  128x256x128-p3-s8 0.715  128x128x64-p5-s8 1.001  128x128x128-p4-s8 0.974  cublas-32MiB 0.992  cublas-256MiB 0.998
+int8_gemm  cublas         m=2048   n=2048   k=2048   N=1       262.6 TOPS       0.0654 ms  spread  1.0%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-swapped m=2048   n=2048   k=2048   N=1         259 TOPS       0.0663 ms  spread  1.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s1 m=2048   n=2048   k=2048   N=1       228.3 TOPS       0.0752 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s8 m=2048   n=2048   k=2048   N=1       228.3 TOPS       0.0753 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  256x128x64-p3-s8 m=2048   n=2048   k=2048   N=1         229 TOPS       0.0750 ms  spread  0.4%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x128-p3-s8 m=2048   n=2048   k=2048   N=1         221 TOPS       0.0777 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x64-p5-s8 m=2048   n=2048   k=2048   N=1       284.4 TOPS       0.0604 ms  spread  0.8%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x128-p4-s8 m=2048   n=2048   k=2048   N=1       263.1 TOPS       0.0653 ms  spread  0.6%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-32MiB   m=2048   n=2048   k=2048   N=1       259.9 TOPS       0.0661 ms  spread  1.6%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-256MiB  m=2048   n=2048   k=2048   N=1       263.1 TOPS       0.0653 ms  spread  0.9%  reps 1000 1410 MHz  throttle: none
+  speed relative to cuBLAS:  cublas-swapped 0.986  128x256x64-p3-s1 0.869  128x256x64-p3-s8 0.869  256x128x64-p3-s8 0.872  128x256x128-p3-s8 0.841  128x128x64-p5-s8 1.083  128x128x128-p4-s8 1.002  cublas-32MiB 0.990  cublas-256MiB 1.002
+int8_gemm  cublas         m=4096   n=4096   k=4096   N=1       395.7 TOPS       0.3473 ms  spread  0.4%  reps 665  1365 MHz  throttle: power
+int8_gemm  cublas-swapped m=4096   n=4096   k=4096   N=1       394.6 TOPS       0.3483 ms  spread  0.5%  reps 665  1365 MHz  throttle: power
+int8_gemm  128x256x64-p3-s1 m=4096   n=4096   k=4096   N=1       451.5 TOPS       0.3044 ms  spread  0.3%  reps 665  1365 MHz  throttle: power
+int8_gemm  128x256x64-p3-s8 m=4096   n=4096   k=4096   N=1         454 TOPS       0.3027 ms  spread  0.3%  reps 665  1365 MHz  throttle: power
+int8_gemm  256x128x64-p3-s8 m=4096   n=4096   k=4096   N=1       450.9 TOPS       0.3048 ms  spread  0.3%  reps 665  1365 MHz  throttle: power
+int8_gemm  128x256x128-p3-s8 m=4096   n=4096   k=4096   N=1       444.7 TOPS       0.3090 ms  spread  0.2%  reps 665  1365 MHz  throttle: power
+int8_gemm  128x128x64-p5-s8 m=4096   n=4096   k=4096   N=1       456.5 TOPS       0.3011 ms  spread  0.2%  reps 665  1365 MHz  throttle: power
+int8_gemm  128x128x128-p4-s8 m=4096   n=4096   k=4096   N=1       429.3 TOPS       0.3202 ms  spread  0.2%  reps 665  1365 MHz  throttle: power
+int8_gemm  cublas-32MiB   m=4096   n=4096   k=4096   N=1       394.9 TOPS       0.3480 ms  spread  0.5%  reps 665  1365 MHz  throttle: power
+int8_gemm  cublas-256MiB  m=4096   n=4096   k=4096   N=1       395.7 TOPS       0.3473 ms  spread  0.4%  reps 665  1365 MHz  throttle: power
+  speed relative to cuBLAS:  cublas-swapped 0.997  128x256x64-p3-s1 1.141  128x256x64-p3-s8 1.147  256x128x64-p3-s8 1.139  128x256x128-p3-s8 1.124  128x128x64-p5-s8 1.153  128x128x128-p4-s8 1.085  cublas-32MiB 0.998  cublas-256MiB 1.000
+int8_gemm  cublas         m=8192   n=8192   k=8192   N=1       419.7 TOPS       2.6197 ms  spread  0.2%  reps 97   1350 MHz  throttle: power
+int8_gemm  cublas-swapped m=8192   n=8192   k=8192   N=1       419.6 TOPS       2.6205 ms  spread  0.2%  reps 97   1350 MHz  throttle: power
+int8_gemm  128x256x64-p3-s1 m=8192   n=8192   k=8192   N=1         517 TOPS       2.1266 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  128x256x64-p3-s8 m=8192   n=8192   k=8192   N=1       528.7 TOPS       2.0797 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  256x128x64-p3-s8 m=8192   n=8192   k=8192   N=1         527 TOPS       2.0863 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  128x256x128-p3-s8 m=8192   n=8192   k=8192   N=1       517.4 TOPS       2.1253 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  128x128x64-p5-s8 m=8192   n=8192   k=8192   N=1       520.4 TOPS       2.1127 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  128x128x128-p4-s8 m=8192   n=8192   k=8192   N=1         495 TOPS       2.2212 ms  spread  0.0%  reps 97   1350 MHz  throttle: power
+int8_gemm  cublas-32MiB   m=8192   n=8192   k=8192   N=1       419.7 TOPS       2.6198 ms  spread  0.1%  reps 97   1350 MHz  throttle: power
+int8_gemm  cublas-256MiB  m=8192   n=8192   k=8192   N=1       419.7 TOPS       2.6197 ms  spread  0.2%  reps 97   1350 MHz  throttle: power
+  speed relative to cuBLAS:  cublas-swapped 1.000  128x256x64-p3-s1 1.232  128x256x64-p3-s8 1.260  256x128x64-p3-s8 1.256  128x256x128-p3-s8 1.233  128x128x64-p5-s8 1.240  128x128x128-p4-s8 1.179  cublas-32MiB 1.000  cublas-256MiB 1.000
+int8_gemm  cublas         m=16384  n=16384  k=16384  N=1       409.1 TOPS      21.5013 ms  spread  0.3%  reps 13   1320 MHz  throttle: power
+int8_gemm  cublas-swapped m=16384  n=16384  k=16384  N=1       408.5 TOPS      21.5349 ms  spread  0.9%  reps 13   1320 MHz  throttle: power
+int8_gemm  128x256x64-p3-s1 m=16384  n=16384  k=16384  N=1       527.8 TOPS      16.6648 ms  spread  0.1%  reps 13   1320 MHz  throttle: power
+int8_gemm  128x256x64-p3-s8 m=16384  n=16384  k=16384  N=1       549.8 TOPS      15.9986 ms  spread  0.4%  reps 13   1320 MHz  throttle: power
+int8_gemm  256x128x64-p3-s8 m=16384  n=16384  k=16384  N=1       546.4 TOPS      16.0977 ms  spread  0.3%  reps 13   1320 MHz  throttle: power
+int8_gemm  128x256x128-p3-s8 m=16384  n=16384  k=16384  N=1       530.7 TOPS      16.5747 ms  spread  0.3%  reps 13   1320 MHz  throttle: power
+int8_gemm  128x128x64-p5-s8 m=16384  n=16384  k=16384  N=1       534.1 TOPS      16.4681 ms  spread  0.2%  reps 13   1320 MHz  throttle: power
+int8_gemm  128x128x128-p4-s8 m=16384  n=16384  k=16384  N=1       511.1 TOPS      17.2085 ms  spread  1.8%  reps 13   1320 MHz  throttle: power
+int8_gemm  cublas-32MiB   m=16384  n=16384  k=16384  N=1       408.8 TOPS      21.5173 ms  spread  1.4%  reps 13   1320 MHz  throttle: power
+int8_gemm  cublas-256MiB  m=16384  n=16384  k=16384  N=1       410.9 TOPS      21.4066 ms  spread  1.1%  reps 13   1320 MHz  throttle: power
+  speed relative to cuBLAS:  cublas-swapped 0.998  128x256x64-p3-s1 1.290  128x256x64-p3-s8 1.344  256x128x64-p3-s8 1.336  128x256x128-p3-s8 1.297  128x128x64-p5-s8 1.306  128x128x128-p4-s8 1.249  cublas-32MiB 0.999  cublas-256MiB 1.004
+int8_gemm  cublas         m=8192   n=8192   k=256    N=1       163.7 TOPS       0.2099 ms  spread  1.1%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-swapped m=8192   n=8192   k=256    N=1       163.4 TOPS       0.2103 ms  spread  1.1%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s1 m=8192   n=8192   k=256    N=1       161.5 TOPS       0.2127 ms  spread  0.9%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x64-p3-s8 m=8192   n=8192   k=256    N=1       160.3 TOPS       0.2143 ms  spread  0.8%  reps 1000 1410 MHz  throttle: none
+int8_gemm  256x128x64-p3-s8 m=8192   n=8192   k=256    N=1       156.5 TOPS       0.2196 ms  spread  1.0%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x256x128-p3-s8 m=8192   n=8192   k=256    N=1       159.8 TOPS       0.2150 ms  spread  0.6%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x64-p5-s8 m=8192   n=8192   k=256    N=1       177.9 TOPS       0.1931 ms  spread  0.7%  reps 1000 1410 MHz  throttle: none
+int8_gemm  128x128x128-p4-s8 m=8192   n=8192   k=256    N=1       147.7 TOPS       0.2326 ms  spread  0.5%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-32MiB   m=8192   n=8192   k=256    N=1       163.3 TOPS       0.2105 ms  spread  1.1%  reps 1000 1410 MHz  throttle: none
+int8_gemm  cublas-256MiB  m=8192   n=8192   k=256    N=1       163.7 TOPS       0.2099 ms  spread  1.1%  reps 1000 1410 MHz  throttle: none
+  speed relative to cuBLAS:  cublas-swapped 0.998  128x256x64-p3-s1 0.987  128x256x64-p3-s8 0.979  256x128x64-p3-s8 0.956  128x256x128-p3-s8 0.976  128x128x64-p5-s8 1.087  128x128x128-p4-s8 0.902  cublas-32MiB 0.997  cublas-256MiB 1.000
+int8_gemm  cublas         m=8192   n=8192   k=1024   N=1       324.3 TOPS       0.4239 ms  spread  0.7%  reps 534  1380 MHz  throttle: power
+int8_gemm  cublas-swapped m=8192   n=8192   k=1024   N=1       323.4 TOPS       0.4250 ms  spread  0.7%  reps 534  1380 MHz  throttle: power
+int8_gemm  128x256x64-p3-s1 m=8192   n=8192   k=1024   N=1       326.2 TOPS       0.4213 ms  spread  0.6%  reps 534  1380 MHz  throttle: power
+int8_gemm  128x256x64-p3-s8 m=8192   n=8192   k=1024   N=1       342.4 TOPS       0.4014 ms  spread  0.6%  reps 534  1380 MHz  throttle: power
+int8_gemm  256x128x64-p3-s8 m=8192   n=8192   k=1024   N=1       336.3 TOPS       0.4087 ms  spread  0.5%  reps 534  1380 MHz  throttle: power
+int8_gemm  128x256x128-p3-s8 m=8192   n=8192   k=1024   N=1         346 TOPS       0.3972 ms  spread  0.4%  reps 534  1380 MHz  throttle: power
+int8_gemm  128x128x64-p5-s8 m=8192   n=8192   k=1024   N=1       366.5 TOPS       0.3750 ms  spread  0.4%  reps 534  1380 MHz  throttle: power
+int8_gemm  128x128x128-p4-s8 m=8192   n=8192   k=1024   N=1       328.5 TOPS       0.4184 ms  spread  0.4%  reps 534  1380 MHz  throttle: power
+int8_gemm  cublas-32MiB   m=8192   n=8192   k=1024   N=1       323.8 TOPS       0.4245 ms  spread  0.8%  reps 534  1380 MHz  throttle: power
+int8_gemm  cublas-256MiB  m=8192   n=8192   k=1024   N=1       324.4 TOPS       0.4237 ms  spread  0.8%  reps 534  1380 MHz  throttle: power
+  speed relative to cuBLAS:  cublas-swapped 0.997  128x256x64-p3-s1 1.006  128x256x64-p3-s8 1.056  256x128x64-p3-s8 1.037  128x256x128-p3-s8 1.067  128x128x64-p5-s8 1.130  128x128x128-p4-s8 1.013  cublas-32MiB 0.999  cublas-256MiB 1.000
+int8_gemm  cublas         m=8192   n=8192   k=4096   N=1       413.5 TOPS       1.3295 ms  spread  0.2%  reps 179  1350 MHz  throttle: power
+int8_gemm  cublas-swapped m=8192   n=8192   k=4096   N=1       413.2 TOPS       1.3305 ms  spread  0.2%  reps 179  1350 MHz  throttle: power
+int8_gemm  128x256x64-p3-s1 m=8192   n=8192   k=4096   N=1       471.5 TOPS       1.1660 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  128x256x64-p3-s8 m=8192   n=8192   k=4096   N=1       489.7 TOPS       1.1227 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  256x128x64-p3-s8 m=8192   n=8192   k=4096   N=1       489.2 TOPS       1.1238 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  128x256x128-p3-s8 m=8192   n=8192   k=4096   N=1       480.3 TOPS       1.1446 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  128x128x64-p5-s8 m=8192   n=8192   k=4096   N=1       491.3 TOPS       1.1189 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  128x128x128-p4-s8 m=8192   n=8192   k=4096   N=1       458.6 TOPS       1.1989 ms  spread  0.1%  reps 179  1350 MHz  throttle: power
+int8_gemm  cublas-32MiB   m=8192   n=8192   k=4096   N=1       413.1 TOPS       1.3307 ms  spread  0.2%  reps 179  1350 MHz  throttle: power
+int8_gemm  cublas-256MiB  m=8192   n=8192   k=4096   N=1       413.5 TOPS       1.3295 ms  spread  0.2%  reps 179  1350 MHz  throttle: power
+  speed relative to cuBLAS:  cublas-swapped 0.999  128x256x64-p3-s1 1.140  128x256x64-p3-s8 1.184  256x128x64-p3-s8 1.183  128x256x128-p3-s8 1.161  128x128x64-p5-s8 1.188  128x128x128-p4-s8 1.109  cublas-32MiB 0.999  cublas-256MiB 1.000

@@ -14,6 +14,68 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30250955 | `bench_fusion` at k = 1024 and 4096: calibration of the prediction |
 | 30250984 | `bench_fusion`, sweep over k and square sizes, measured after the prediction |
 | 30251041 | `bench_dgemm` with all three backends, 16 moduli |
+| 30252157 | This library, GEMMul8 and fp64-emu on the same matrices (`bench_compare`), with the error of each result in `accuracy.csv` |
+| 30252009 | The benchmark that comes with fp64-emu, unchanged (`scripts/run_fp64_emu_benchmark.sh`) |
+| 30252010 | `bench_int8_gemm` again, with cuBLAS also given 32 and 256 MiB of workspace |
+
+## How does this library compare with GEMMul8 and fp64-emu?
+
+It is the fastest of the three from n = 4096 on. GEMMul8 is faster at n = 1024 and
+2048, where native DGEMM is faster than all of them. Rates in TFLOPS, job 30252157,
+m = n; 16 moduli unless stated otherwise:
+
+| Variant | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
+|---|---|---|---|---|---|---|---|---|
+| Native DGEMM | 15.5 | 17.8 | 18.9 | 18.9 | 18.8 | 16.8 | 18.8 | 18.8 |
+| This library, `fused` | 4.3 | 11.1 | 20.2 | 26.1 | 29.2 | 5.2 | 13.9 | 23.3 |
+| GEMMul8, fast mode | 8.2 | 14.4 | 19.4 | 22.4 | 23.1 | 4.9 | 12.9 | 20.6 |
+| fp64-emu, A transposed beforehand | 4.8 | 10.6 | 16.6 | 20.9 | 22.8 | 3.5 | 10.1 | 18.2 |
+| fp64-emu, standard layout | 4.5 | 8.5 | 13.2 | 16.8 | 19.1 | 3.0 | 8.2 | 14.4 |
+| This library, `fused`, 14 moduli | 4.6 | 12.2 | 22.5 | 29.4 | 33.2 | 5.6 | 15.3 | 26.0 |
+| GEMMul8, fast mode, 14 moduli | 9.2 | 16.1 | 21.9 | 25.5 | 26.3 | 5.4 | 14.5 | 23.4 |
+
+- All variants use the same input memory, cuBLAS 13.3 and timing code. fp64-emu
+  chooses its path itself, except for the standard layout at n = 16384 (see below).
+- GEMMul8 runs in the mode its authors recommend for most cases, with the cuBLAS
+  workspace they recommend. They suggest 14 or 15 moduli.
+- **Small sizes.** At n = 1024, the steps of this library outside the INT8 products
+  (scaling, residues, reconstruction) take 0.29 ms (job 30251041). GEMMul8 needs
+  0.26 ms for the whole call. These steps, not the products, are therefore what has
+  to improve first.
+- **Accuracy.** With 16 moduli, all three libraries have the same error in every
+  shape, and so do this library and GEMMul8 with 14 or 15. fp64-emu with 15 has a
+  larger error at n = 16384 (1.1e-17 against 3.0e-18). Largest error of 256 sampled entries, relative to |A| |B|, over all
+  shapes: native 2.6e-16, 14 moduli 3.1e-16, 15 and 16 moduli 1.5e-17. This is for
+  uniform random entries; entries with widely spread exponents are a separate study.
+
+**fp64-emu with each path pinned**, in TFLOPS, 16 moduli:
+
+| Path | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
+|---|---|---|---|---|---|---|---|---|
+| Fused, A transposed beforehand | 4.8 | 8.7 | 13.3 | 17.0 | 19.2 | 3.0 | 8.2 | 14.5 |
+| cuBLAS, A transposed beforehand | 4.4 | 10.6 | 16.6 | 21.1 | 22.8 | 3.5 | 10.1 | 18.3 |
+| Fused, standard layout | 4.5 | 8.5 | 13.0 | 16.6 | 19.1 | 3.0 | 8.2 | 14.4 |
+| cuBLAS, standard layout | 2.1 | 3.4 | 3.9 | 4.1 | fails | 2.2 | 3.5 | 4.0 |
+
+- With A transposed beforehand, its fused kernel wins only at n = 1024 on this GPU.
+  In this library the fused kernel wins at every shape. Fusion only pays off if the
+  multiply loop is fast enough. The two fused kernels also differ in other ways, so
+  this is not a controlled comparison; `unfused` against `fused` is.
+- The last path stops with an illegal memory access at n = k = 12288, 14336 and
+  16384, also when called from the library's own Python interface. The automatic
+  mode tries it too, so both are left out at n = 16384. The cause was not looked for.
+
+**Check against published numbers**, n = 8192 (job 30252009):
+
+| fp64-emu benchmark | Published | Here | Difference |
+|---|---|---|---|
+| Native DGEMM | 18.05 | 19.05 | +5.5% |
+| Default, 16 moduli | 19.62 | 21.09 | +7.5% |
+| 15 moduli | 20.97 | 22.36 | +6.6% |
+
+GEMMul8 publishes 24.5 TFLOPS at n = 16384 with 14 moduli; here it reaches 26.3.
+Neither library runs below its published speed, so the comparison does not put them
+at a disadvantage.
 
 ## What does fusion save?
 
@@ -50,6 +112,8 @@ limit. Rates in TOPS, job 30250563, m = n:
   and 422 at n = 16384, still below the CUTLASS kernels.
 - Asking cuBLAS for the transposed product does not change its speed. Why cuBLAS
   is slower here is not known.
+- More cuBLAS workspace does not help. With the default, 32 MiB and 256 MiB it
+  reaches 419.7 TOPS each at n = 8192, against 520 for 128x128x64 (job 30252010).
 - CUTLASS computes the output step in `float` by default. That is exact only up
   to 2^24 and gave wrong sums for large entries, so these kernels use `int32_t`.
 
