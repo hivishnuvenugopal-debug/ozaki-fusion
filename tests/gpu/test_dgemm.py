@@ -3,10 +3,10 @@
 Usage: test_dgemm.py PATH_TO_LIBRARY [unittest options]
 
 Every stage is compared bit for bit: shifts, residues, INT32 products, UINT8
-residues and the final FP64 result. All three backends run on the same inputs;
-the fused one has no INT32 products to compare. The GPU may choose a shift one smaller than
-the reference (its norms are rounded up), so the reference is run with the
-shifts of the GPU.
+residues and the final FP64 result. All backends run on the same inputs, with one
+launch for all moduli and with one launch each. The fused one has no INT32 products
+to compare. The GPU may choose a shift one smaller than the reference (its norms are
+rounded up), so the reference is run with the shifts of the GPU.
 """
 
 import ctypes
@@ -24,7 +24,14 @@ import ozaki2 as oz  # noqa: E402  (needs the path set above)
 lib = None  # loaded in main
 
 SUCCESS, INVALID_ARGUMENT = 0, 1  # values of ozgemm::Status
-BACKENDS = ("cublas", "unfused", "fused")  # in the order of ozgemm::Backend
+# The names of ozgemm::Backend in its order, which compute all moduli in a single
+# launch. "-each" stands for one launch per modulus.
+BACKENDS = ("cublas", "unfused", "fused", "cublas-each", "unfused-each", "fused-each")
+
+
+def backend_arguments(name):
+    """The number of the ozgemm::Backend and the option single_launch."""
+    return BACKENDS.index(name.removesuffix("-each")), int(not name.endswith("-each"))
 
 
 def pointer(x):
@@ -58,8 +65,8 @@ def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0,
     p32 = np.zeros((num_moduli, n, m), np.int32)
     r8 = np.zeros((num_moduli, n, m), np.uint8)
     status = lib.oz_run(
-        BACKENDS.index(backend), m, n, k, num_moduli, ctypes.c_double(alpha), pointer(pa), m + pad,
-        pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
+        *backend_arguments(backend), m, n, k, num_moduli, ctypes.c_double(alpha),
+        pointer(pa), m + pad, pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
         ctypes.byref(native), pointer(s), pointer(t), pointer(a_res),
         pointer(b_res), pointer(p32), pointer(r8))
     if pad and status == SUCCESS and not np.isnan(pc[m:]).all():
@@ -91,7 +98,7 @@ class DgemmTest(unittest.TestCase):
             np.testing.assert_array_equal(out["s"], want["s"], backend)
             np.testing.assert_array_equal(out["t"], want["t"], backend)
             for stage in ("a_res", "b_res", "p32", "r8"):
-                if (backend, stage) == ("fused", "p32"):
+                if backend.startswith("fused") and stage == "p32":
                     continue
                 for q, w in enumerate(want[stage]):
                     np.testing.assert_array_equal(out[stage][q], w,
@@ -143,12 +150,12 @@ class DgemmTest(unittest.TestCase):
         # resolution of the timer.
         for backend in BACKENDS:
             times = np.zeros(6)
-            self.assertEqual(lib.oz_phases(BACKENDS.index(backend), 512, 16,
+            self.assertEqual(lib.oz_phases(*backend_arguments(backend), 512, 16,
                                            pointer(times)), SUCCESS)
             scale, residues, gemm, reduce, crt, total = times
             with self.subTest(backend=backend, times=times):
                 self.assertTrue(min(scale, residues, gemm, crt) > 0)
-                self.assertEqual(reduce == 0, backend == "fused")
+                self.assertEqual(reduce == 0, backend.startswith("fused"))
                 self.assertAlmostEqual(times[:5].sum(), total, delta=36e-6)
 
     def test_shifts_usually_optimal(self):

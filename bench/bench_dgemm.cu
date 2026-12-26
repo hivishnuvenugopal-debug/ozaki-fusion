@@ -10,6 +10,8 @@
 // Usage: bench_dgemm [--sizes 1024,2048] [--k-values 256,512] [--k-sweep-mn 8192]
 //                    [--moduli 14,16] [--backends cublas,unfused,fused]
 //                    [harness options]
+//   --backends   names of the backends. With "-each" added, for example "fused-each",
+//                every modulus has its own launch.
 //   --sizes      square products, m = n = k
 //   --k-values   inner dimensions at fixed m = n; none by default
 
@@ -61,11 +63,11 @@ class PhaseFile {
   ~PhaseFile() {
     if (file_) std::fclose(file_);
   }
-  void add(ozgemm::Backend backend, int n, int k, int num_moduli,
+  void add(const std::string& backend, int n, int k, int num_moduli,
            const ozgemm::PhaseTimes& t, double total) {
     if (!file_) return;
     std::fprintf(file_, "%s,%d,%d,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
-                 ozgemm::backend_name(backend), n, k, num_moduli, t.scale, t.residues,
+                 backend.c_str(), n, k, num_moduli, t.scale, t.residues,
                  t.gemm, t.reduce, t.crt, t.total, total);
     std::fflush(file_);
   }
@@ -118,7 +120,9 @@ ozgemm::PhaseTimes profile(const std::function<void()>& call, ozgemm::Dgemm& gem
 
 // One emulated variant.
 struct Setting {
+  std::string name;  // as given on the command line
   ozgemm::Backend backend;
+  bool single_launch;
   int num_moduli;
 };
 
@@ -135,6 +139,7 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
   auto emulated = [&](const Setting& s, bool profiled) {
     ozgemm::Options options;
     options.backend = s.backend;
+    options.single_launch = s.single_launch;
     options.num_moduli = s.num_moduli;
     options.profile = profiled;
     check(gemm.run(n, n, k, one, a.get(), n, b.get(), k, zero, c.get(), n, options));
@@ -147,7 +152,7 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
                                          reference.get(), n));
        }}};
   for (const Setting& s : settings) {
-    variants.push_back({{std::string("oz2-") + ozgemm::backend_name(s.backend), n, n,
+    variants.push_back({{"oz2-" + s.name, n, n,
                          k, s.num_moduli, work, "TFLOPS"},
                         [&, s] { emulated(s, false); }});
   }
@@ -157,11 +162,11 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
     const ozgemm::PhaseTimes t =
         profile([&] { emulated(settings[i], true); }, gemm);
     const double total = results[i + 1].seconds.median;
-    phases.add(settings[i].backend, n, k, settings[i].num_moduli, t, total);
+    phases.add(settings[i].name, n, k, settings[i].num_moduli, t, total);
     const double sum = t.scale + t.residues + t.gemm + t.reduce + t.crt;
-    std::printf("  %-7s N=%-2d ms: scale %.3f  residues %.3f  gemm %.3f  reduce %.3f  "
+    std::printf("  %-12s N=%-2d ms: scale %.3f  residues %.3f  gemm %.3f  reduce %.3f  "
                 "crt %.3f  sum %.3f = %.1f%% of total\n",
-                ozgemm::backend_name(settings[i].backend), settings[i].num_moduli,
+                settings[i].name.c_str(), settings[i].num_moduli,
                 t.scale * 1e3, t.residues * 1e3, t.gemm * 1e3,
                 t.reduce * 1e3, t.crt * 1e3, sum * 1e3, 100 * sum / total);
     const double difference = column_difference(c, reference, n);
@@ -181,9 +186,10 @@ std::vector<Setting> parse_settings(const std::string& backends,
     bool known = false;
     for (auto b : {ozgemm::Backend::kCublas, ozgemm::Backend::kUnfused,
                    ozgemm::Backend::kFused}) {
-      if (name != ozgemm::backend_name(b)) continue;
+      const std::string single = ozgemm::backend_name(b);
+      if (name != single && name != single + "-each") continue;
       known = true;
-      for (int q : moduli) settings.push_back({b, q});
+      for (int q : moduli) settings.push_back({name, b, name == single, q});
     }
     if (!known) throw std::invalid_argument("unknown backend: " + name);
   }

@@ -64,6 +64,25 @@ bool launch_fused_product(int m, int n, int k, const int8_t* a, const int8_t* b,
                           int ld_in, uint8_t* r, int ld_out, const CrtTable& table,
                           int q);
 
+// The products for all moduli of a table. Those of different moduli are `stride`
+// elements apart. The requirements are the same as for a single product.
+struct ProductBatch {
+  int m, n, k;
+  const int8_t* a;
+  size_t a_stride;
+  const int8_t* b;
+  size_t b_stride;
+  int ld_in;
+  size_t out_stride;
+  int ld_out;
+};
+
+// The kernels above, but with a single launch for all moduli.
+bool launch_unfused_products(const ProductBatch& p, int32_t* out, const CrtTable& table);
+bool launch_fused_products(const ProductBatch& p, uint8_t* out, const CrtTable& table);
+void launch_reduce_all(const int32_t* p, uint8_t* r, size_t stride,
+                       const CrtTable& table);
+
 // Reconstruct the product and store alpha * AB + beta * C.
 void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,
                 const int32_t* shift_a, const int32_t* shift_b,

@@ -97,8 +97,8 @@ Status Dgemm::reserve(int m, int n, int k, const Options& options) {
 
   // INT32 products: none, one that is reused, or one per modulus.
   const size_t kept = options.backend == Backend::kFused ? 0
-                      : options.keep_products            ? moduli
-                                                         : 1;
+                      : options.keep_products || options.single_launch ? moduli
+                                                                       : 1;
   const size_t partial_a = scaling_workspace(m, k), partial_b = scaling_workspace(n, k);
   OZGEMM_TRY(partial_.reserve(partial_a > partial_b ? partial_a : partial_b));
   OZGEMM_TRY(shift_a_.reserve(m * sizeof(int32_t)));
@@ -121,7 +121,7 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
                   const Options& options) {
   used_native_ = false;
   num_events_ = 0;
-  profiled_moduli_ = 0;
+  profiled_launches_ = 0;
   const CrtTable* table = find_crt_table(options.num_moduli);
   if (!table || m < 0 || n < 0 || k < 0 || k > kMaxInnerDim ||
       lda < (m > 1 ? m : 1) || ldb < (k > 1 ? k : 1) || ldc < (m > 1 ? m : 1)) {
@@ -190,7 +190,7 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
              ldc);
   OZGEMM_TRY(mark(options.profile));
   if (options.profile) {
-    profiled_moduli_ = table->num_moduli;
+    profiled_launches_ = options.single_launch ? 1 : table->num_moduli;
     profiled_fused_ = options.backend == Backend::kFused;
   }
   return from(cudaGetLastError());
@@ -217,6 +217,33 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
   //     padding rows of the product, which are never used.
   // The CUTLASS kernels read and write 16 bytes at a time and need the same padding.
   const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
+  if (options.single_launch) {
+    const ProductBatch batch{padded_m, n, padded_k,
+                             res_a_.as<int8_t>(), layout_.a_stride,
+                             res_b_.as<int8_t>(), layout_.b_stride, layout_.residue_ld,
+                             layout_.product_stride, layout_.product_ld};
+    uint8_t* r = r8_.as<uint8_t>();
+    if (options.backend == Backend::kFused) {
+      if (!launch_fused_products(batch, r, table)) return Status::kCudaError;
+      return mark(options.profile);
+    }
+    int32_t* p = p32_.as<int32_t>();
+    if (options.backend == Backend::kUnfused) {
+      if (!launch_unfused_products(batch, p, table)) return Status::kCudaError;
+    } else {
+      OZGEMM_TRY(from(cublasGemmStridedBatchedEx(
+          handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k, &one, batch.a,
+          CUDA_R_8I, layout_.residue_ld, batch.a_stride, batch.b, CUDA_R_8I,
+          layout_.residue_ld, batch.b_stride, &zero, p, CUDA_R_32I, layout_.product_ld,
+          batch.out_stride, table.num_moduli, CUBLAS_COMPUTE_32I,
+          CUBLAS_GEMM_DEFAULT)));
+    }
+    OZGEMM_TRY(mark(options.profile));
+    // The padding rows are reduced too. Their values are never used.
+    launch_reduce_all(p, r, layout_.product_stride, table);
+    return mark(options.profile);
+  }
+
   for (int q = 0; q < table.num_moduli; ++q) {
     const int8_t* res_a = res_a_.as<int8_t>() + q * layout_.a_stride;
     const int8_t* res_b = res_b_.as<int8_t>() + q * layout_.b_stride;
@@ -257,7 +284,7 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
 }
 
 Status Dgemm::phase_times(PhaseTimes* out) {
-  if (profiled_moduli_ == 0) return Status::kInvalidArgument;
+  if (profiled_launches_ == 0) return Status::kInvalidArgument;
   OZGEMM_TRY(from(cudaEventSynchronize(events_[num_events_ - 1])));
   Status status = Status::kSuccess;
   auto seconds = [&](int first, int last) {
@@ -270,7 +297,7 @@ Status Dgemm::phase_times(PhaseTimes* out) {
   out->scale = seconds(0, 1);
   out->residues = seconds(1, 2);
   int e = 2;
-  for (int q = 0; q < profiled_moduli_; ++q) {
+  for (int q = 0; q < profiled_launches_; ++q) {
     out->gemm += seconds(e, e + 1);
     ++e;
     if (!profiled_fused_) {

@@ -155,12 +155,10 @@ void test_shape(cublasHandle_t handle, int m, int n, int k, Data data,
 
 // Registers that do not fit are spilled to GPU memory, which would add the very
 // traffic that fusion is meant to save.
-template <typename Gemm>
-void test_registers(const char* name) {
+void test_registers(const char* name, const void* kernel) {
   cudaFuncAttributes attributes;
-  OZGEMM_CHECK_CUDA(cudaFuncGetAttributes(
-      &attributes, cutlass::Kernel<typename Gemm::GemmKernel>));
-  std::printf("%-8s %d registers per thread, %zu bytes spilled\n", name,
+  OZGEMM_CHECK_CUDA(cudaFuncGetAttributes(&attributes, kernel));
+  std::printf("%-22s %d registers per thread, %zu bytes spilled\n", name,
               attributes.numRegs, attributes.localSizeBytes);
   if (attributes.localSizeBytes != 0) ++failures;
 }
@@ -168,8 +166,13 @@ void test_registers(const char* name) {
 }  // namespace
 
 int main() {
-  test_registers<ozgemm::ProductGemm>("unfused");
-  test_registers<ozgemm::FusedGemm>("fused");
+  // CUTLASS starts batched kernels through a second entry function, "Kernel2".
+  test_registers("unfused", (void*)cutlass::Kernel<ozgemm::ProductGemm::GemmKernel>);
+  test_registers("fused", (void*)cutlass::Kernel<ozgemm::FusedGemm::GemmKernel>);
+  test_registers("unfused, all moduli",
+                 (void*)cutlass::Kernel2<ozgemm::ProductGemms::GemmKernel>);
+  test_registers("fused, all moduli",
+                 (void*)cutlass::Kernel2<ozgemm::FusedGemms::GemmKernel>);
 
   std::map<int, ozgemm::ReduceProduct::Params> parameters;
   for (int count = ozgemm::kMinModuli; count <= ozgemm::kMaxModuli; ++count) {

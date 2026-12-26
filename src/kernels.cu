@@ -276,13 +276,21 @@ __global__ void residue_kernel(Vectors x, const int32_t* shift,
 
 // ---- Step 4: modular reduction -----------------------------------------------------------
 
+// Constants of the moduli that one launch covers.
+struct ReduceConstants {
+  uint32_t m[kMaxModuli], mu[kMaxModuli], offset[kMaxModuli];
+};
+
 // A thread reduces 4 consecutive entries and stores them as one word. A warp
 // reads 512 bytes and writes 128. Threads step through the data, so that one
-// launch handles any size with a limited number of blocks.
+// launch handles any size with a limited number of blocks. The z index of a block
+// is the number of the product, whose entries start at z * 4 * words.
 __global__ void reduce_kernel(const int32_t* p, uint8_t* r, size_t words,
-                              uint32_t m, uint32_t mu, uint32_t offset) {
-  const int4* in = reinterpret_cast<const int4*>(p);
-  uint32_t* out = reinterpret_cast<uint32_t*>(r);
+                              ReduceConstants constants) {
+  const int q = blockIdx.z;
+  const uint32_t m = constants.m[q], mu = constants.mu[q], offset = constants.offset[q];
+  const int4* in = reinterpret_cast<const int4*>(p) + q * words;
+  uint32_t* out = reinterpret_cast<uint32_t*>(r) + q * words;
   const size_t step = size_t(gridDim.x) * blockDim.x;
   for (size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x; i < words;
        i += step) {
@@ -292,6 +300,15 @@ __global__ void reduce_kernel(const int32_t* p, uint8_t* r, size_t words,
              reduce_product(v.z, m, mu, offset) << 16 |
              reduce_product(v.w, m, mu, offset) << 24;
   }
+}
+
+void launch_reduce_products(const int32_t* p, uint8_t* r, size_t count, int products,
+                            const ReduceConstants& constants) {
+  const size_t words = count / 4;
+  const size_t blocks = (words + kThreads - 1) / kThreads;
+  // At most 65535 blocks; larger inputs are covered by the loop in the kernel.
+  const dim3 grid(static_cast<unsigned>(blocks < 65535 ? blocks : 65535), 1, products);
+  reduce_kernel<<<grid, kThreads>>>(p, r, words, constants);
 }
 
 // ---- Steps 5 and 6: reconstruction ----------------------------------------------------------
@@ -393,11 +410,18 @@ void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& tab
 
 void launch_reduce(const int32_t* p, uint8_t* r, size_t count, uint32_t m,
                    uint32_t mu, uint32_t offset) {
-  const size_t words = count / 4;
-  const size_t blocks = (words + kThreads - 1) / kThreads;
-  // At most 65536 blocks; larger inputs are covered by the loop in the kernel.
-  reduce_kernel<<<static_cast<int>(blocks < 65536 ? blocks : 65536), kThreads>>>(
-      p, r, words, m, mu, offset);
+  launch_reduce_products(p, r, count, 1, {{m}, {mu}, {offset}});
+}
+
+void launch_reduce_all(const int32_t* p, uint8_t* r, size_t stride,
+                       const CrtTable& table) {
+  ReduceConstants constants{};
+  for (int q = 0; q < table.num_moduli; ++q) {
+    constants.m[q] = table.modulus[q];
+    constants.mu[q] = table.barrett_mu[q];
+    constants.offset[q] = table.barrett_offset[q];
+  }
+  launch_reduce_products(p, r, stride, table.num_moduli, constants);
 }
 
 void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,

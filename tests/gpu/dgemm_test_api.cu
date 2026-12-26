@@ -29,9 +29,10 @@ extern "C" {
 //   p32, r8 [N][n][m]   products, each column contiguous
 // `backend` is the number of an ozgemm::Backend. The fused one has no INT32
 // products and leaves p32 unchanged.
+// `single_launch` is the option of the same name.
 // Returns the ozgemm::Status, or 100 if a transfer failed.
-int oz_run(int backend, int m, int n, int k, int num_moduli, double alpha, const double* a,
-           int lda, const double* b, int ldb, double beta, double* c, int ldc,
+int oz_run(int backend, int single_launch, int m, int n, int k, int num_moduli,
+           double alpha, const double* a, int lda, const double* b, int ldb, double beta, double* c, int ldc,
            int* used_native, int32_t* s, int32_t* t, int8_t* a_res, int8_t* b_res,
            int32_t* p32, uint8_t* r8) {
   // Reusing one object also tests that a workspace left over from a larger or
@@ -47,6 +48,7 @@ int oz_run(int backend, int m, int n, int k, int num_moduli, double alpha, const
             cudaMemcpy(dc, c, nc * 8, cudaMemcpyHostToDevice) == cudaSuccess;
   ozgemm::Options options;
   options.backend = static_cast<ozgemm::Backend>(backend);
+  options.single_launch = single_launch;
   options.num_moduli = num_moduli;
   options.keep_products = true;
   ozgemm::Status status = ozgemm::Status::kSuccess;
@@ -83,7 +85,7 @@ int oz_run(int backend, int m, int n, int k, int num_moduli, double alpha, const
 
 // Phase times of a profiled n x n x n call, in the order of ozgemm::PhaseTimes.
 // The matrices are zero, which does not change the amount of work.
-int oz_phases(int backend, int n, int num_moduli, double* times) {
+int oz_phases(int backend, int single_launch, int n, int num_moduli, double* times) {
   double* x = nullptr;
   const size_t bytes = size_t(n) * n * sizeof(double);
   if (cudaMalloc(&x, 2 * bytes) != cudaSuccess) return 100;
@@ -91,6 +93,7 @@ int oz_phases(int backend, int n, int num_moduli, double* times) {
   ozgemm::Dgemm gemm;
   ozgemm::Options options;
   options.backend = static_cast<ozgemm::Backend>(backend);
+  options.single_launch = single_launch;
   options.num_moduli = num_moduli;
   options.profile = true;
   ozgemm::PhaseTimes t;

@@ -8,6 +8,8 @@
 // happens to a finished sum. Comparing them measures fusion alone. A comparison
 // with cuBLAS would mix it with the speed of the multiply loop.
 //
+// ProductGemms and FusedGemms do the same for all moduli in one launch.
+//
 // Memory per output element and modulus:
 //   ProductGemm + reduction   4 bytes written, 4 read, 1 written
 //   FusedGemm                 1 byte written
@@ -18,6 +20,7 @@
 #include "cutlass/array.h"
 #include "cutlass/epilogue/thread/linear_combination_clamp.h"
 #include "cutlass/gemm/device/gemm.h"
+#include "cutlass/gemm/device/gemm_universal.h"
 #include "ozgemm/crt_table.h"
 #include "ozgemm/modular.h"
 
@@ -97,6 +100,34 @@ class ReduceProduct {
   Params params_;
 };
 
+// The same for a launch that covers several moduli: product number q is reduced with
+// modulus number q of the table.
+class ReduceProducts : public ReduceProduct {
+ public:
+  struct Params {
+    ReduceProduct::Params of[kMaxModuli];
+
+    Params() = default;
+    explicit Params(const CrtTable& table) {
+      for (int q = 0; q < table.num_moduli; ++q) of[q] = {table, q};
+    }
+  };
+
+  CUTLASS_HOST_DEVICE explicit ReduceProducts(const Params& params)
+      : ReduceProduct(params.of[product_number()]) {}
+
+ private:
+  // CUTLASS does not tell the output operator which product it works on. In a
+  // batched launch this is the z index of the block.
+  CUTLASS_HOST_DEVICE static int product_number() {
+#ifdef __CUDA_ARCH__
+    return blockIdx.z;
+#else
+    return 0;  // the CPU never runs the operator
+#endif
+  }
+};
+
 // ---- Kernels -----------------------------------------------------------------------
 
 // C (m x n) = A (m x k) * B (k x n). A is stored by rows and B by columns, so that
@@ -140,6 +171,45 @@ cutlass::Status launch_gemm(
   // output can stand in for it.
   typename Gemm::Arguments args{{m, n, k}, {a, lda}, {b, ldb},
                                 {c, ldc},  {c, ldc}, output};
+  const cutlass::Status status = Gemm::can_implement(args);
+  if (status != cutlass::Status::kSuccess) return status;
+  return Gemm()(args);
+}
+
+// The same kernels for one launch that computes several products of equal shape.
+//
+// One launch per modulus wastes time on small matrices. At n = 1024 a product has 64
+// tiles, but the 108 processors (SMs) of an A100 have room for about 200 blocks, and
+// the next launch only starts when the last block of the previous one is done. In one
+// launch, the blocks of the next modulus move up as soon as there is room.
+template <typename OutputOp, int kM, int kN, int kK, int kStages, int kSwizzle>
+using Int8Gemms = cutlass::gemm::device::GemmUniversal<
+    int8_t, cutlass::layout::RowMajor,                                  // A
+    int8_t, cutlass::layout::ColumnMajor,                               // B
+    typename OutputOp::ElementOutput, cutlass::layout::ColumnMajor,     // C
+    int32_t,                                                            // sums
+    cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80,
+    cutlass::gemm::GemmShape<kM, kN, kK>, cutlass::gemm::GemmShape<64, 64, kK>,
+    cutlass::gemm::GemmShape<16, 8, 32>,                                // one mma.sync
+    OutputOp, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<kSwizzle>,
+    kStages>;
+
+using ProductGemms = Int8Gemms<StoreProduct, 128, 128, 64, 5, 8>;
+using FusedGemms = Int8Gemms<ReduceProducts, 128, 128, 64, 5, 8>;
+
+// Start `count` products. Product number q uses the matrices at a + q * a_stride,
+// b + q * b_stride and c + q * c_stride. Otherwise like launch_gemm.
+template <typename Gemm>
+cutlass::Status launch_gemms(
+    int count, int m, int n, int k, const int8_t* a, int lda, int64_t a_stride,
+    const int8_t* b, int ldb, int64_t b_stride,
+    typename Gemm::GemmKernel::ElementC* c, int ldc, int64_t c_stride,
+    const typename Gemm::EpilogueOutputOp::Params& output) {
+  // As above, the output stands in for the old C, which is never read.
+  typename Gemm::Arguments args(cutlass::gemm::GemmUniversalMode::kBatched, {m, n, k},
+                                count, output, a, b, c, c, a_stride, b_stride,
+                                c_stride, c_stride, int64_t{lda}, int64_t{ldb},
+                                int64_t{ldc}, int64_t{ldc});
   const cutlass::Status status = Gemm::can_implement(args);
   if (status != cutlass::Status::kSuccess) return status;
   return Gemm()(args);

@@ -21,4 +21,18 @@ bool launch_fused_product(int m, int n, int k, const int8_t* a, const int8_t* b,
          cutlass::Status::kSuccess;
 }
 
+bool launch_unfused_products(const ProductBatch& p, int32_t* out,
+                             const CrtTable& table) {
+  return launch_gemms<ProductGemms>(table.num_moduli, p.m, p.n, p.k, p.a, p.ld_in,
+                                    p.a_stride, p.b, p.ld_in, p.b_stride, out, p.ld_out,
+                                    p.out_stride, {1, 0}) == cutlass::Status::kSuccess;
+}
+
+bool launch_fused_products(const ProductBatch& p, uint8_t* out, const CrtTable& table) {
+  return launch_gemms<FusedGemms>(table.num_moduli, p.m, p.n, p.k, p.a, p.ld_in,
+                                  p.a_stride, p.b, p.ld_in, p.b_stride, out, p.ld_out,
+                                  p.out_stride, ReduceProducts::Params(table)) ==
+         cutlass::Status::kSuccess;
+}
+
 }  // namespace ozgemm

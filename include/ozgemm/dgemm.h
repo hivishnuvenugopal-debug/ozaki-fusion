@@ -46,10 +46,17 @@ struct Options {
 
   Backend backend = Backend::kCublas;
 
+  // Compute the products of all moduli in one kernel launch instead of one launch
+  // each. This keeps the GPU busy between moduli, which matters most for small
+  // matrices. The two backends without fusion then need memory for the INT32
+  // products of all moduli at once: 4 * num_moduli * m * n bytes.
+  bool single_launch = true;
+
   // Measure each phase with GPU events; read the result with phase_times().
   bool profile = false;
 
-  // Keep the INT32 product of every modulus instead of reusing one buffer.
+  // Keep the INT32 product of every modulus instead of reusing one buffer. Always
+  // the case with single_launch.
   // Only for tests, because it needs num_moduli times the memory. The fused
   // backend has no INT32 products and ignores this.
   bool keep_products = false;
@@ -140,8 +147,8 @@ class Dgemm {
   Status multiply(int m, int n, int k, const Vectors& rows, const Vectors& columns,
                   const CrtTable& table, const Options& options);
 
-  // Events 0..2: start, after scaling, after residues. Then for each modulus one
-  // after the product and, unless fused, one after the reduction. One at the end.
+  // Events 0..2: start, after scaling, after residues. Then for each launch of
+  // products one after it and, unless fused, one after the reduction. One at the end.
   static constexpr int kMaxEvents = 3 + 2 * kMaxModuli + 1;
 
   Status init();
@@ -151,7 +158,7 @@ class Dgemm {
   cublasHandle_t handle_ = nullptr;
   cudaEvent_t events_[kMaxEvents] = {};
   int num_events_ = 0;
-  int profiled_moduli_ = 0;
+  int profiled_launches_ = 0;  // of products, in the last profiled call
   bool profiled_fused_ = false;
   bool used_native_ = false;
   Layout layout_;
