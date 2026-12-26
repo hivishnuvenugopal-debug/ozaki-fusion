@@ -10,6 +10,27 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30233550 | FP64 emulation built into cuBLAS (`bench_cublas_emulation`) against native DGEMM, for several bit counts |
 | 30242347 | Emulated against native DGEMM (`bench_dgemm`), n = 1024 to 16384, with the time of each phase in `phases.csv` |
 | 30250563 | CUTLASS INT8 kernels against cuBLAS (`bench_int8_gemm`), both with INT32 output. Names: tile M x N x K, `p` = pipeline stages, `s` = block swizzle |
+| 30250954 | Hardware counters of the kernels (`scripts/profile.sh`, `bench_fusion --once yes`), m = n = 8192, k = 1024 and 8192. The profiler's status lines were removed because they contained a personal path |
+| 30250955 | `bench_fusion` at k = 1024 and 4096: calibration of the prediction |
+| 30250984 | `bench_fusion`, sweep over k and square sizes, measured after the prediction |
+| 30251041 | `bench_dgemm` with all three backends, 16 moduli |
+
+## What does fusion save?
+
+Memory traffic in bytes per output element, m = n = 8192, k = 1024 (job 30250954):
+
+| Kernel | DRAM read | DRAM written | L2 read | L2 written | Spill instructions |
+|---|---|---|---|---|---|
+| `cublas` GEMM | 1.12 | 3.72 | 24.00 | 4.00 | 0 |
+| `unfused` GEMM | 1.12 | 3.72 | 16.00 | 4.00 | 0 |
+| Reduction, needed by both | 4.00 | 0.91 | 4.00 | 1.00 | 0 |
+| `fused` GEMM | 0.34 | 0.79 | 16.00 | 1.00 | 0 |
+
+DRAM writes are slightly below L2 writes because some data is still in the cache when
+a kernel ends. The Tensor Cores are busy 92% of the time in the fused kernel at
+k = 8192, 91% in the unfused one and 71% in cuBLAS.
+
+Time for one modulus against the prediction: [docs/PREDICTION.md](../docs/PREDICTION.md).
 
 ## Is a CUTLASS multiply loop as fast as cuBLAS?
 

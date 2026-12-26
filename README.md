@@ -3,8 +3,9 @@
 A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
 A100. **Work in progress:** the emulated DGEMM works with three backends for the
 INT8 products: cuBLAS, a CUTLASS kernel, and the same CUTLASS kernel with the modular
-reduction fused into it. All three match an exact reference bit for bit. Their speed
-is compared next.
+reduction fused into it. All three match an exact reference bit for bit. Fusion
+saves 4 to 12% of the total time for square matrices, and up to 37%
+for short inner dimensions.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 [docs/TASKS.md](docs/TASKS.md) for progress.
@@ -13,7 +14,25 @@ See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
 
 ![Time of each phase relative to native DGEMM](docs/figures/phases.svg)
 
-Throughput in TFLOPS with the cuBLAS backend on an A100-SXM4-80GB, uniform random matrices, m = n = k:
+Throughput in TFLOPS of the three backends with 16 moduli on an A100-SXM4-80GB,
+uniform random matrices:
+
+| m = n | k | Native DGEMM | `cublas` | `unfused` | `fused` | Time saved by fusion alone |
+|---|---|---|---|---|---|---|
+| 1024 | 1024 | 15.2 | 3.8 | 3.8 | 4.3 | 11% |
+| 2048 | 2048 | 17.8 | 9.5 | 10.1 | 11.1 | 10% |
+| 4096 | 4096 | 19.2 | 16.5 | 18.0 | 20.5 | 12% |
+| 8192 | 8192 | 18.9 | 20.8 | 24.5 | 26.4 | 7% |
+| 16384 | 16384 | 18.8 | 22.8 | 28.5 | 29.7 | 4% |
+| 8192 | 256 | 16.7 | 3.2 | 3.3 | 5.2 | 37% |
+| 8192 | 1024 | 18.9 | 9.6 | 10.1 | 14.1 | 28% |
+| 8192 | 4096 | 18.9 | 18.3 | 20.6 | 23.5 | 13% |
+
+The last column compares `fused` with `unfused`, which differ in nothing else. The
+rest of the gain over `cublas` comes from a faster multiply loop. How well this was
+predicted beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
+
+Fewer moduli are faster and less accurate. With the cuBLAS backend, m = n = k:
 
 | n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
 |---|---|---|---|---|
