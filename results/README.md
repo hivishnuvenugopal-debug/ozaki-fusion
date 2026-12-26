@@ -22,6 +22,11 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30252799 | `bench_dgemm` with all three backends and 14 to 16 moduli, with the products of all moduli in one kernel launch |
 | 30252800 | One launch for all moduli against one launch each (variants ending in `-each`), 16 moduli, same GPU and run |
 | 30252801 | `bench_compare` again with one launch for all moduli |
+| 30253160, 30253161 | Six kernel variants on 27 shapes (`bench_variants`), input of the tuning |
+| 30253162 | The same on 12 other shapes. It exposed a weakness of the first selection rule |
+| 30253383 | The same on 12 further shapes, to judge the final selection |
+| 30253384 | `bench_dgemm`, 16 moduli, with a sweep over k. `@128x128x64-p5-s8` means that this variant was used for all shapes, as before the tuning |
+| 30253385 | `bench_dgemm`, 14 and 15 moduli |
 
 ## How does this library compare with GEMMul8 and fp64-emu?
 
@@ -138,6 +143,68 @@ one launch for all:
   the same time: 17 GB at n = 16384 instead of 1 GB. The fused kernel needs none.
 - cuBLAS gets the same treatment through `cublasGemmStridedBatchedEx`, so that all
   three backends stay comparable.
+
+## When does fusion pay off?
+
+At every k from 256 to 16384, and most for small k. Rates in TFLOPS of the whole DGEMM,
+m = n = 8192, 16 moduli, job 30253384:
+
+| k | 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 |
+|---|---|---|---|---|---|---|---|
+| Native DGEMM | 16.8 | 18.3 | 18.7 | 18.7 | 18.7 | 18.9 | 18.9 |
+| `cublas` | 4.2 | 7.4 | 11.9 | 16.6 | 20.3 | 22.5 | 23.1 |
+| `unfused` | 4.4 | 7.8 | 12.7 | 18.2 | 23.0 | 26.8 | 29.3 |
+| `fused` | 8.6 | 13.8 | 19.3 | 23.7 | 27.0 | 29.6 | 30.6 |
+| Fusion alone saves | 49% | 43% | 34% | 23% | 15% | 9% | 4% |
+| `fused` saves against `cublas` | 51% | 46% | 38% | 30% | 25% | 24% | 25% |
+
+- There is no crossover: `fused` is the fastest emulation at each k. The middle halves
+  of the measured times of `fused` and `unfused` do not overlap anywhere.
+- Fusion saves memory traffic for each output entry, whatever k is, while the time of
+  the products grows with k. So the share that it saves falls as k grows.
+- `fused` overtakes native DGEMM between k = 512 and 1024.
+
+## Does it matter which kernel variant is used?
+
+Little, as long as it is a good one. `tools/gen_kernel_variants.py` generates six, which
+differ in tile shape and pipeline stages. All pass the bit-exact tests and none spills
+registers. Extra time of the fused products over the best variant, jobs 30253160 and
+30253161:
+
+| Variant | n = 512, k = 512 | n = 1024, k = 1024 | n = 4096, k = 4096 | n = 16384, k = 16384 | n = 8192, k = 256 | n = 8192, k = 1024 | n = 8192, k = 16384 |
+|---|---|---|---|---|---|---|---|
+| 128x128x64-p5-s8 | 0% | 1% | 1% | 4% | 2% | 1% | 2% |
+| 128x256x64-p3-s8 | 29% | 11% | 3% | 0% | 34% | 17% | 0% |
+| 128x256x64-p6-s8 | 34% | 15% | 4% | 5% | 41% | 21% | 2% |
+| 256x128x64-p5-s8 | 20% | 4% | 0% | 0% | 18% | 10% | 1% |
+| 64x128x64-p3-s8 | 7% | 11% | 16% | 31% | 0% | 7% | 30% |
+| 128x128x64-p3-s8 | 2% | 0% | 0% | 3% | 0% | 0% | 2% |
+
+Names: tile M x N x K, `p` = pipeline stages, `s` = block swizzle.
+
+- **128x128 tiles are the best choice for small k** and nearly the best everywhere. Two
+  such blocks fit on one processor (SM), against one of the larger blocks.
+- **Large tiles win for large k**, by up to 4%. The likely reason is that they reuse each
+  loaded slice more often. 64x128 tiles load the most data and are up to 36% slower there.
+- More pipeline stages hardly help: 6 instead of 3 with 128x256 tiles is mostly slower.
+
+The library uses the best variant of the closest measured shape. Time saved by this on
+the whole DGEMM, compared with 128x128x64-p5 for all shapes (job 30253384; differences
+below about 0.6% are noise):
+
+| Backend | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | n = 8192, k = 16384 |
+|---|---|---|---|---|---|---|---|
+| `unfused` | +0.3% | -0.4% | -0.1% | +0.5% | +3.1% | -0.5% | +2.9% |
+| `fused` | +0.6% | -0.6% | -0.1% | +1.7% | +2.7% | +1.2% | +2.7% |
+
+**How the selection was made.** The first rule took the fastest fused kernel wherever it
+was more than 1% faster than 128x128x64-p5. Twelve shapes that were not used for tuning
+(job 30253162) showed two problems. One choice that had won by 0.3% was 4.3% slower than
+the best on a neighbouring shape. And `unfused`, which has to use the same variant, was up
+to 6.3% slower than it could be, so fusion would have looked better than it is. The final
+rule therefore also requires that `unfused` gets at most 1% slower. On twelve more shapes
+(job 30253383) the selected variant is at most 1.5% slower than the best one for `fused`
+and 1.8% for `unfused`.
 
 ## What does fusion save?
 

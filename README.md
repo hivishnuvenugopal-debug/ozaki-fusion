@@ -4,7 +4,7 @@ A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
 A100. **Work in progress:** the emulated DGEMM works with three backends for the
 INT8 products: cuBLAS, a CUTLASS kernel, and the same CUTLASS kernel with the modular
 reduction fused into it. All three match an exact reference bit for bit. Fusion
-saves 5 to 24% of the total time for square matrices, and up to 48%
+saves 4 to 23% of the total time for square matrices, and up to 49%
 for short inner dimensions.
 
 See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
@@ -19,19 +19,20 @@ uniform random matrices:
 
 | m = n | k | Native DGEMM | `cublas` | `unfused` | `fused` | Time saved by fusion alone |
 |---|---|---|---|---|---|---|
-| 1024 | 1024 | 15.3 | 7.4 | 7.8 | 10.2 | 24% |
-| 2048 | 2048 | 17.8 | 14.0 | 15.1 | 18.8 | 20% |
-| 4096 | 4096 | 18.4 | 19.1 | 21.6 | 25.0 | 14% |
-| 8192 | 8192 | 18.7 | 22.3 | 26.7 | 29.2 | 8% |
-| 16384 | 16384 | 18.8 | 23.7 | 29.7 | 31.1 | 5% |
-| 8192 | 256 | 16.8 | 4.2 | 4.4 | 8.5 | 48% |
-| 8192 | 1024 | 18.7 | 11.9 | 12.6 | 19.2 | 35% |
-| 8192 | 4096 | 18.7 | 20.3 | 23.1 | 27.0 | 15% |
+| 1024 | 1024 | 15.4 | 7.5 | 7.8 | 10.2 | 23% |
+| 2048 | 2048 | 17.9 | 14.0 | 15.0 | 18.5 | 19% |
+| 4096 | 4096 | 18.6 | 19.1 | 21.5 | 24.9 | 13% |
+| 8192 | 8192 | 18.9 | 22.5 | 26.8 | 29.6 | 9% |
+| 16384 | 16384 | 18.9 | 23.9 | 30.7 | 32.1 | 4% |
+| 8192 | 256 | 16.8 | 4.2 | 4.4 | 8.6 | 49% |
+| 8192 | 1024 | 18.7 | 11.9 | 12.7 | 19.3 | 34% |
+| 8192 | 4096 | 18.7 | 20.3 | 23.0 | 27.0 | 15% |
 
 The last column compares `fused` with `unfused`, which differ in nothing else. The
 rest of the gain over `cublas` comes from a faster multiply loop. All three compute the
-products of all moduli in one kernel launch. How well the saving was predicted
-beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
+products of all moduli in one kernel launch. The two CUTLASS backends pick the fastest
+of six kernel variants for each shape, always the same one for both. How well the
+saving was predicted beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
 
 Compared with two other Ozaki-II libraries on the same GPU and the same matrices,
 16 moduli, m = n = k. Bold: fastest emulation.
@@ -44,19 +45,20 @@ Compared with two other Ozaki-II libraries on the same GPU and the same matrices
 | 8192 | 19.1 | **29.4** | 22.7 | 21.2 |
 | 16384 | 19.1 | **31.4** | 23.4 | 23.1 |
 
-All three have the same error. For fp64-emu one input was transposed beforehand, as
-in its published numbers. Settings and details:
+All three have the same error. These numbers were measured before the kernels were
+tuned per shape, which adds up to 3%. For fp64-emu one input was transposed
+beforehand, as in its published numbers. Settings and details:
 [results/README.md](results/README.md).
 
 Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
 
 | n | Native DGEMM | 14 moduli | 15 moduli | 16 moduli |
 |---|---|---|---|---|
-| 1024 | 15.3 | 11.1 | 10.8 | 10.2 |
-| 2048 | 17.8 | 20.6 | 19.7 | 18.8 |
-| 4096 | 18.4 | 28.0 | 26.4 | 25.0 |
-| 8192 | 18.7 | 33.1 | 31.0 | 29.2 |
-| 16384 | 18.8 | 35.4 | 33.2 | 31.1 |
+| 1024 | 15.4 | 10.9 | 10.7 | 10.2 |
+| 2048 | 17.9 | 20.6 | 19.6 | 18.5 |
+| 4096 | 18.6 | 28.0 | 26.4 | 24.9 |
+| 8192 | 18.9 | 33.7 | 31.6 | 29.6 |
+| 16384 | 18.9 | 36.5 | 34.1 | 32.1 |
 
 16 moduli keep about 55 bits per entry at n = 16384, 14 keep about 47. For these
 shapes, the `fused` backend is faster than native DGEMM from n = 2048 on, but not at
@@ -131,6 +133,16 @@ sbatch slurm/bench.sbatch ./build/<program> [args]   # 80 GB A100 only
 Benchmark output is stored in `results/<job id>/` with the commit, tool versions
 and GPU state. Jobs refuse to run if the build does not match the source.
 
+To tune the kernels again, for example for another GPU:
+
+```bash
+sbatch slurm/bench.sbatch ./build/bench_variants     # times all variants
+python3 tools/tune_kernels.py results/<job id>/variants.csv
+```
+
+This updates `tools/tuned_kernels.csv`, from which the build generates the selection.
+The list of variants is in `tools/gen_kernel_variants.py`.
+
 `toolchain_check` multiplies INT8 matrices with cuBLAS and with a CUTLASS
 kernel, and requires both to match a CPU result exactly.
 
@@ -148,5 +160,5 @@ kernel, and requires both to match a CPU result exactly.
 | `src/` | The library: GPU kernels and the DGEMM driver |
 | `slurm/` | Test and benchmark jobs |
 | `tests/` | Tests of the reference, CRT constants and harness; `tests/gpu/` compares the library with the reference |
-| `tools/` | Toolchain check, CRT table generator |
+| `tools/` | Toolchain check, generators for CRT tables and kernel variants, tuning script |
 | `docs/` | Plan and task list |
