@@ -28,7 +28,7 @@ import sys
 BYTES_WRITTEN = {"cublas": 5, "unfused": 5, "fused": 1}
 BYTES_READ = {"cublas": 4, "unfused": 4, "fused": 0}
 BACKENDS = list(BYTES_WRITTEN)
-PREDICT_K = (256, 512, 1024, 2048, 4096, 8192, 16384)
+PREDICT_K = (256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536)
 
 
 def read_times(path):

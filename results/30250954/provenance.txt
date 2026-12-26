@@ -1,0 +1,11 @@
+command         scripts/profile.sh ./build/bench_fusion --once yes --k-sweep-mn 8192 --k-values 1024,8192
+date            2026-12-26T19:23:45+01:00
+job             30250954 on l50124
+source          8e141c9801fa63a7a53a52c95f3dea6611bdb3a5
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-8bd0227a-a19c-60fb-df68-e2fd808444b5, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 68.12 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-8bd0227a-a19c-60fb-df68-e2fd808444b5, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 45, 91.56 W, 500.00 W, 0x0000000000000000

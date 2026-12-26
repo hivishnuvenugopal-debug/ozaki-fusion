@@ -30,3 +30,6 @@ metrics=(
 # --print-units base: plain bytes instead of a unit that changes from row to row.
 ncu --csv --print-units base --log-file "$OZGEMM_RESULT_DIR/ncu.csv" \
     --metrics "$(IFS=,; echo "${metrics[*]}")" "$@"
+# Keep only the table. The status lines around it contain the path of the program,
+# which does not belong in published results.
+sed -i '/^==/d' "$OZGEMM_RESULT_DIR/ncu.csv"
