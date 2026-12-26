@@ -1,0 +1,11 @@
+command         ./build/bench_variants --sizes 1536,3072,6144,12288 --k-values 512,2048
+date            2026-12-26T22:01:49+01:00
+job             30253162 on l50054
+source          dfee1259cc59adece3646c75ef56ec8d1b216871
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9f4f14e2-aaae-beb8-d528-bbb68fd1fff3, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 69.29 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9f4f14e2-aaae-beb8-d528-bbb68fd1fff3, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 58, 117.32 W, 500.00 W, 0x0000000000000000

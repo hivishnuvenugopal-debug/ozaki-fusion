@@ -207,7 +207,9 @@ std::vector<Setting> parse_settings(const std::string& backends,
         settings.push_back({name, b, backend == single, variant, q});
       }
     }
-    if (!known) throw std::invalid_argument("unknown backend or kernel variant: " + name);
+    if (!known) {
+      throw std::invalid_argument("unknown backend or kernel variant: " + name);
+    }
   }
   return settings;
 }

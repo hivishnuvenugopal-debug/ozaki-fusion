@@ -45,8 +45,15 @@ class GeneratorTest(unittest.TestCase):
 
 class TuningTest(unittest.TestCase):
     def test_default_wins_unless_clearly_slower(self):
-        self.assertEqual(tune.choose({"first": 1.0, "other": 0.995}, "first"), "first")
-        self.assertEqual(tune.choose({"first": 1.0, "other": 0.98}, "first"), "other")
+        same = {"first": 1.0, "other": 1.0}
+        for fused, want in ((0.995, "first"), (0.98, "other"), (1.1, "first")):
+            times = {"first": 1.0, "other": fused}
+            self.assertEqual(tune.choose(times, same, "first"), want, fused)
+
+    def test_variant_that_slows_unfused_is_rejected(self):
+        fused = {"first": 1.0, "best": 0.90, "second": 0.95}
+        unfused = {"first": 2.0, "best": 2.1, "second": 2.0}
+        self.assertEqual(tune.choose(fused, unfused, "first"), "second")
 
     def test_closest_shape_in_logarithms(self):
         tuned = [(1024, 1024, "small"), (4096, 4096, "large"), (4096, 256, "flat")]

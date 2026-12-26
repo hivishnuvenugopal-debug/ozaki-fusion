@@ -67,8 +67,8 @@ def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0,
     r8 = np.zeros((num_moduli, n, m), np.uint8)
     status = lib.oz_run(
         *backend_arguments(backend), variant, m, n, k, num_moduli,
-        ctypes.c_double(alpha), pointer(pa), m + pad, pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
-        ctypes.byref(native), pointer(s), pointer(t), pointer(a_res),
+        ctypes.c_double(alpha), pointer(pa), m + pad, pointer(pb), k + pad,
+        ctypes.c_double(beta), pointer(pc), m + pad, ctypes.byref(native), pointer(s), pointer(t), pointer(a_res),
         pointer(b_res), pointer(p32), pointer(r8))
     if pad and status == SUCCESS and not np.isnan(pc[m:]).all():
         raise AssertionError("wrote outside of C")

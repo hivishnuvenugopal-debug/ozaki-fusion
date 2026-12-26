@@ -6,9 +6,10 @@ Usage: tune_kernels.py VARIANTS_CSV...            write tools/tuned_kernels.csv
 
 Several files are taken together; no shape may occur in more than one.
 
-The choice is made from the times of the fused kernels and used for the unfused ones
-too, so that the two backends still differ in fusion alone. The script reports how much
-the unfused backend loses by that.
+Both CUTLASS backends use the same variant, so that they differ in fusion alone. The
+fused one decides, but a variant that slows the unfused one down is not accepted:
+fusion would then seem to save more than it does. "loss" in the report is how much
+slower a backend is than with the variant that suits it best.
 
 --check needs measurements of other shapes than those used for tuning. For each it shows
 how much slower the selected variant is than the best one. Shapes from the tuning run
@@ -23,9 +24,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_kernel_variants as generator  # noqa: E402  (needs the path set above)
 
-# Another variant must be faster than the first one by more than this. Smaller
-# differences are of the size that separates two runs or two GPUs.
-MIN_GAIN = 0.01
+# To replace the first variant, another one must make the fused backend faster by more
+# than this, and the unfused one slower by at most this. Smaller differences are of the
+# size that separates two runs or two GPUs.
+MARGIN = 0.01
 
 
 def read_times(paths):
@@ -45,10 +47,12 @@ def read_times(paths):
     return shapes
 
 
-def choose(times, default):
-    """The fastest variant, or the default if that is nearly as fast."""
-    best = min(times, key=times.get)
-    return best if times[best] < (1 - MIN_GAIN) * times[default] else default
+def choose(fused, unfused, default):
+    """The best variant for one shape from the times of both backends."""
+    accepted = [v for v in fused
+                if fused[v] < (1 - MARGIN) * fused[default]
+                and unfused[v] <= (1 + MARGIN) * unfused[default]]
+    return min(accepted, key=fused.get, default=default)
 
 
 def select(tuned, mn, k):
@@ -62,16 +66,17 @@ def loss(times, chosen):
 
 
 def report(shapes, selection, default):
-    """Print one line per shape. Returns the largest loss of the fused kernels."""
+    """Print one line per shape. Returns the largest loss of each backend."""
     print(f"{'mn':>6} {'k':>6}  {'selected':<18} {'gain over first':>15} "
           f"{'loss: fused':>12} {'unfused':>8}  fastest")
-    worst = 0.0
+    worst = {"fused": 0.0, "unfused": 0.0}
     for (mn, k), times in sorted(shapes.items()):
         fused, chosen = times["fused"], selection[mn, k]
         gain = 100 * (1 - fused[chosen] / fused[default])
-        worst = max(worst, loss(fused, chosen))
-        print(f"{mn:6d} {k:6d}  {chosen:<18} {gain:14.1f}% {loss(fused, chosen):11.1f}% "
-              f"{loss(times['unfused'], chosen):7.1f}%  {min(fused, key=fused.get)}")
+        losses = {b: loss(times[b], chosen) for b in worst}
+        worst = {b: max(worst[b], losses[b]) for b in worst}
+        print(f"{mn:6d} {k:6d}  {chosen:<18} {gain:14.1f}% {losses['fused']:11.1f}% "
+              f"{losses['unfused']:7.1f}%  {min(fused, key=fused.get)}")
     return worst
 
 
@@ -91,13 +96,14 @@ def main():
             sys.exit("the check must not use shapes from the tuning run")
         selection = {(mn, k): select(tuned, mn, k) for mn, k in shapes}
     else:
-        selection = {s: choose(t["fused"], default) for s, t in shapes.items()}
+        selection = {s: choose(t["fused"], t["unfused"], default)
+                     for s, t in shapes.items()}
         with open(generator.TUNED_FILE, "w", newline="") as f:
             writer = csv.writer(f, lineterminator="\n")
             writer.writerow(["mn", "k", "variant"])
             writer.writerows([mn, k, selection[mn, k]] for mn, k in sorted(shapes))
     worst = report(shapes, selection, default)
-    print(f"largest loss of the fused backend: {worst:.1f}%")
+    print(f"largest loss: fused {worst['fused']:.1f}%, unfused {worst['unfused']:.1f}%")
 
 
 if __name__ == "__main__":
