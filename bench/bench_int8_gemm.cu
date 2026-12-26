@@ -41,8 +41,7 @@
 #include <string>
 #include <vector>
 
-#include "cutlass/epilogue/thread/linear_combination_clamp.h"
-#include "cutlass/gemm/device/gemm.h"
+#include "cutlass_gemm.h"
 #include "gpu_data.h"
 #include "harness.h"
 #include "ozgemm/check.h"
@@ -65,35 +64,11 @@ struct Problem {
 
 // ---- Kernels -----------------------------------------------------------------
 
-// What happens to each finished sum: C = 1 * sum, without reading the old C.
-// The last argument is the type of this calculation. CUTLASS uses float unless
-// told otherwise, but float is exact only up to 2^24 and our sums reach 2^31.
-using StoreInt32 =
-    cutlass::epilogue::thread::LinearCombinationClamp<int32_t, 4, int32_t, int32_t>;
-
-// The per-warp tile is 64 x 64 throughout: 4096 sums over 32 threads are 128
-// registers per thread, about as many as fit beside everything else.
-template <int kM, int kN, int kK, int kStages, int kSwizzle>
-using Int8Gemm = cutlass::gemm::device::Gemm<
-    int8_t, cutlass::layout::RowMajor,      // A
-    int8_t, cutlass::layout::ColumnMajor,   // B
-    int32_t, cutlass::layout::ColumnMajor,  // C
-    int32_t,                                // sums
-    cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80,
-    cutlass::gemm::GemmShape<kM, kN, kK>, cutlass::gemm::GemmShape<64, 64, kK>,
-    cutlass::gemm::GemmShape<16, 8, 32>,    // one mma.sync
-    StoreInt32,
-    cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<kSwizzle>,
-    kStages>;
-
 template <typename Gemm>
 void run_cutlass(const Problem& p) {
-  // Factor 0 for the old C: it is never read, so the output can stand in for it.
-  typename Gemm::Arguments args{{p.m, p.n, p.k}, {p.a, p.k}, {p.b, p.k},
-                                {p.c, p.m},      {p.c, p.m}, {1, 0}};
-  cutlass::Status status = Gemm::can_implement(args);
-  Gemm gemm;
-  if (status == cutlass::Status::kSuccess) status = gemm(args);
+  // Factors 1 for the new product and 0 for the old C.
+  const cutlass::Status status = ozgemm::launch_gemm<Gemm>(
+      p.m, p.n, p.k, p.a, p.k, p.b, p.k, p.c, p.m, {1, 0});
   if (status != cutlass::Status::kSuccess) {
     std::fprintf(stderr, "CUTLASS failed: %s\n", cutlassGetStatusString(status));
     std::exit(1);
@@ -124,7 +99,8 @@ struct Kernel {
 // The name carries the whole configuration, so a CSV row explains itself.
 template <int kM, int kN, int kK, int kStages, int kSwizzle>
 Kernel make_kernel() {
-  using Gemm = Int8Gemm<kM, kN, kK, kStages, kSwizzle>;
+  using Gemm = ozgemm::Int8Gemm<ozgemm::StoreProduct, kM, kN, kK, kStages,
+                               kSwizzle>;
   Kernel kernel;
   kernel.name = std::to_string(kM) + "x" + std::to_string(kN) + "x" +
                 std::to_string(kK) + "-p" + std::to_string(kStages) + "-s" +

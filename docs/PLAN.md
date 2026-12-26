@@ -74,7 +74,8 @@ the growth of time with k at m = n = 8192, the multiply loop of the 128x128x64
 CUTLASS kernel runs at about 555 TOPS and that of cuBLAS at 420 to 450. The formula
 then has no crossover: it predicts that the fused kernel beats cuBLAS at every k.
 But such a win has two causes, the faster loop and the saved memory traffic. A
-comparison with cuBLAS alone cannot separate them.
+comparison with cuBLAS alone cannot separate them. The `unfused` backend below
+does.
 
 The formula ignores launch cost and L2 cache hits, which matter for small
 outputs, and the change of P with k described above.
@@ -107,11 +108,14 @@ Bits kept per operand at n=16384: 47.4 with 14 moduli, 51.2 with 15, 55.0 with
    per row of A and column of B (Cauchy-Schwarz bound, "fast" mode).
 2. **Multiply:** N exact INT8 GEMMs with INT32 accumulation, k < 2^17.
    - Backend `cublas`: `cublasGemmEx`, then a separate mod kernel.
-   - Backend `fused`: CUTLASS kernel whose epilogue reduces mod m in registers
-     and writes UINT8.
+   - Backend `unfused`: CUTLASS kernel with INT32 output, then the same mod
+     kernel. It has the multiply loop of `fused`, so comparing the two measures
+     fusion alone. Added after task 3.1, see the hypothesis above.
+   - Backend `fused`: the same CUTLASS kernel, but its epilogue reduces
+     mod m in registers and writes UINT8.
 3. **Reconstruct:** CRT in exact multi-word integer arithmetic, one rounding to
    FP64, inverse scaling, alpha/beta. Exact arithmetic lets the final result be
-   compared with the reference bit for bit (alpha = 1, beta = 0). Both backends
+   compared with the reference bit for bit (alpha = 1, beta = 0). All backends
    share this step, so its cost does not affect which one is faster.
 
 Scope: real DGEMM, column-major, single GPU, finite inputs. NaN/Inf are detected
@@ -140,6 +144,7 @@ and sent to native DGEMM.
 ### Day 3: the fused kernel
 - CUTLASS INT8 GEMM for SM80 with a custom output operator: Barrett reduction of
   the INT32 accumulator, UINT8 store.
+- The same kernel without fusion as a control (`unfused`).
 - Bit-exact comparison with the Day 2 backend for every modulus.
 - Nsight Compute: check Tensor Core use, HBM traffic and register spills.
 - **Decision point:** measure P_fused and compute k*. If k* is below 1024, use
@@ -148,7 +153,7 @@ and sent to native DGEMM.
 ### Day 4: tuning, comparison and accuracy
 - Python generator that emits kernel variants (tile shape, pipeline stages) and
   a script that picks the best per size. Limit: 6 variants.
-- Key experiment: fused against unfused over a k sweep at fixed m = n.
+- Key experiment: `fused`, `unfused` and `cublas` over a k sweep at fixed m = n.
 - Same-GPU comparison with fp64-emu (each path pinned), GEMMul8, native DGEMM,
   and cuBLAS emulation, which runs on A100.
 - Accuracy against N = 13 to 18 and exponent spread phi = 0 to 4, including the

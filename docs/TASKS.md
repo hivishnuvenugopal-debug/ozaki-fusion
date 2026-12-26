@@ -58,19 +58,20 @@ records 36 of them. Totals are always measured without profiling.
 ## Day 3: the fused kernel
 
 - [x] 3.1 Stock CUTLASS INT8 GEMM on SM80, compared with cuBLAS
-- [ ] 3.2 Custom output operator: Barrett reduction in registers, UINT8 store
-- [ ] 3.3 Pass the modulus as a runtime parameter, so one kernel serves all moduli
-- [ ] 3.4 Connect it as the `fused` backend behind the same API
-- [ ] 3.5 Bit-exact tests against the `cublas` backend
+- [x] 3.2 Custom output operator: Barrett reduction in registers, UINT8 store
+- [x] 3.3 Pass the modulus as a runtime parameter, so one kernel serves all moduli
+- [ ] 3.4 Connect it as the `fused` backend behind the same API, and the same kernel
+      without fusion as `unfused`
+- [ ] 3.5 Bit-exact tests of both against the `cublas` backend
 - [ ] 3.6 Nsight Compute profile: HBM traffic, Tensor Core use, register spills
 - [ ] 3.7 Measure P_fused and P_cublas, compute k*, and write the prediction down
 - [ ] 3.8 Decision: if k* < 1024, start Day 4 by tuning the multiply loop
 
 | Success measure | Target | Result |
 |---|---|---|
-| Fused output vs `cublas` backend | Bit-exact for every modulus and test size | |
+| Fused output vs `cublas` backend | Bit-exact for every modulus and test size | Kernel alone: 0 differences for all 20 moduli, 12 cases each. Backend: task 3.5 |
 | Output traffic per element per modulus | 1 byte written, against 4 written + 4 read + 1 written | |
-| Register spills | None | 0 bytes in the INT32 kernels of 3.1 |
+| Register spills | None | 0 bytes, fused and unfused (230 registers per thread) |
 | Multiply loop efficiency | At least 90% of cuBLAS INT8 at n = 8192 | INT32 kernels of 3.1: 126% (128x128x64, 5 stages) |
 | GEMM + reduction time at n = 4096 | At least 10% below the `cublas` backend | |
 
@@ -78,7 +79,7 @@ records 36 of them. Totals are always measured without profiling.
 
 - [ ] 4.1 Python generator for kernel variants (tile shape, pipeline stages), at most 6
 - [ ] 4.2 Tuning script that selects the best variant per size
-- [ ] 4.3 Key experiment: fused vs unfused, m = n = 8192, k = 256 to 16384
+- [ ] 4.3 Key experiment: `fused`, `unfused` and `cublas`, m = n = 8192, k = 256 to 16384
 - [ ] 4.4 Build GEMMul8 and fp64-emu; run them on the same GPU with the same matrices
 - [ ] 4.5 Run fp64-emu twice, with its fused and its cuBLAS path pinned
 - [ ] 4.6 Square-size benchmark on the 80 GB `gpu` partition, n = 1024 to 16384

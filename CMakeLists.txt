@@ -111,6 +111,7 @@ target_link_libraries(bench_mma_peak PRIVATE ozgemm_bench)
 add_executable(bench_int8_gemm bench/bench_int8_gemm.cu)
 target_link_libraries(bench_int8_gemm PRIVATE
   ozgemm_bench ozgemm_cutlass CUDA::cublas)
+target_include_directories(bench_int8_gemm PRIVATE src)
 
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
@@ -141,6 +142,14 @@ add_test(NAME dgemm
   COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/gpu/test_dgemm.py
           $<TARGET_FILE:ozgemm_test_api>)
 set_tests_properties(dgemm PROPERTIES LABELS gpu)
+
+# The CUTLASS kernels alone, against cuBLAS and plain integer division.
+add_executable(test_cutlass_gemm tests/gpu/test_cutlass_gemm.cu)
+target_link_libraries(test_cutlass_gemm PRIVATE
+  ozgemm_options ozgemm_headers ozgemm_cutlass CUDA::cublas)
+target_include_directories(test_cutlass_gemm PRIVATE src bench)
+add_test(NAME cutlass_gemm COMMAND test_cutlass_gemm)
+set_tests_properties(cutlass_gemm PROPERTIES LABELS gpu)
 
 # Times kernels of known duration with the harness.
 add_executable(test_bench_timing tests/test_bench_timing.cu)
