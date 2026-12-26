@@ -70,16 +70,43 @@ add_custom_command(
   COMMENT "Generating CRT tables")
 add_custom_target(ozgemm_tables DEPENDS ${OZGEMM_CRT_TABLES})
 
+# ---- Generated kernel variants -------------------------------------------------
+# One source file per variant. Their number must be known here, so the generator is
+# also asked at configure time; a change to it runs CMake again.
+set(OZGEMM_VARIANT_GENERATOR ${CMAKE_SOURCE_DIR}/tools/gen_kernel_variants.py)
+set_property(DIRECTORY APPEND PROPERTY
+  CMAKE_CONFIGURE_DEPENDS ${OZGEMM_VARIANT_GENERATOR})
+execute_process(
+  COMMAND ${Python3_EXECUTABLE} ${OZGEMM_VARIANT_GENERATOR} --list
+  OUTPUT_VARIABLE OZGEMM_VARIANT_SOURCES OUTPUT_STRIP_TRAILING_WHITESPACE
+  COMMAND_ERROR_IS_FATAL ANY)
+list(TRANSFORM OZGEMM_VARIANT_SOURCES PREPEND ${OZGEMM_GENERATED_DIR}/)
+set(OZGEMM_VARIANT_TABLE ${OZGEMM_GENERATED_DIR}/ozgemm/generated/kernel_variants.inc)
+# The generator leaves unchanged files alone, so the kernels are not compiled again when
+# only the tuning result changes. The stamp file records that it ran.
+set(OZGEMM_VARIANT_STAMP ${OZGEMM_GENERATED_DIR}/kernel_variants.stamp)
+add_custom_command(
+  OUTPUT ${OZGEMM_VARIANT_STAMP}
+  BYPRODUCTS ${OZGEMM_VARIANT_TABLE} ${OZGEMM_VARIANT_SOURCES}
+  COMMAND ${Python3_EXECUTABLE} ${OZGEMM_VARIANT_GENERATOR} ${OZGEMM_GENERATED_DIR}
+  COMMAND ${CMAKE_COMMAND} -E touch ${OZGEMM_VARIANT_STAMP}
+  DEPENDS tools/gen_kernel_variants.py tools/tuned_kernels.csv
+  COMMENT "Generating kernel variants")
+add_custom_target(ozgemm_variants DEPENDS ${OZGEMM_VARIANT_STAMP})
+set_source_files_properties(${OZGEMM_VARIANT_SOURCES} PROPERTIES GENERATED TRUE)
+
 # Headers of this project. Linking to this target also creates the tables first.
 add_library(ozgemm_headers INTERFACE)
 target_include_directories(ozgemm_headers INTERFACE
   ${CMAKE_SOURCE_DIR}/include ${OZGEMM_GENERATED_DIR})
-add_dependencies(ozgemm_headers ozgemm_tables)
+add_dependencies(ozgemm_headers ozgemm_tables ozgemm_variants)
 
 # ---- Library -------------------------------------------------------------------
 # DGEMM on INT8 products. Position-independent code lets the shared test library
 # below include it.
-add_library(ozgemm STATIC src/dgemm.cu src/kernels.cu src/cutlass_kernels.cu)
+add_library(ozgemm STATIC src/dgemm.cu src/kernels.cu src/cutlass_kernels.cu
+                          ${OZGEMM_VARIANT_SOURCES})
+target_include_directories(ozgemm PRIVATE src)  # for the generated files
 set_target_properties(ozgemm PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(ozgemm PUBLIC ozgemm_headers CUDA::cublas
                              PRIVATE ozgemm_options ozgemm_cutlass)
@@ -117,6 +144,11 @@ target_include_directories(bench_int8_gemm PRIVATE src)
 add_executable(bench_fusion bench/bench_fusion.cu)
 target_link_libraries(bench_fusion PRIVATE ozgemm ozgemm_bench)
 target_include_directories(bench_fusion PRIVATE src)
+
+# Every kernel variant on many shapes, as input for tools/tune_kernels.py.
+add_executable(bench_variants bench/bench_variants.cu)
+target_link_libraries(bench_variants PRIVATE ozgemm ozgemm_bench)
+target_include_directories(bench_variants PRIVATE src)
 
 # This library against GEMMul8 and fp64-emu. Off by default, because it needs
 # their sources and PyTorch.
@@ -158,7 +190,7 @@ set_tests_properties(dgemm PROPERTIES LABELS gpu)
 # The CUTLASS kernels alone, against cuBLAS and plain integer division.
 add_executable(test_cutlass_gemm tests/gpu/test_cutlass_gemm.cu)
 target_link_libraries(test_cutlass_gemm PRIVATE
-  ozgemm_options ozgemm_headers ozgemm_cutlass CUDA::cublas)
+  ozgemm ozgemm_options CUDA::cublas)
 target_include_directories(test_cutlass_gemm PRIVATE src bench)
 add_test(NAME cutlass_gemm COMMAND test_cutlass_gemm)
 set_tests_properties(cutlass_gemm PROPERTIES LABELS gpu)

@@ -52,13 +52,18 @@ struct Options {
   // products of all moduli at once: 4 * num_moduli * m * n bytes.
   bool single_launch = true;
 
+  // Variant of the CUTLASS kernel for the backends kUnfused and kFused, an index into
+  // kKernelVariants. By default the fastest one for the shape is chosen, always the
+  // same for both backends, so that they still differ in fusion alone.
+  int kernel_variant = kAutomaticVariant;
+  static constexpr int kAutomaticVariant = -1;
+
   // Measure each phase with GPU events; read the result with phase_times().
   bool profile = false;
 
   // Keep the INT32 product of every modulus instead of reusing one buffer. Always
-  // the case with single_launch.
-  // Only for tests, because it needs num_moduli times the memory. The fused
-  // backend has no INT32 products and ignores this.
+  // the case with single_launch. Only for tests, because it needs num_moduli times
+  // the memory. The fused backend has no INT32 products and ignores this.
   bool keep_products = false;
 };
 

@@ -3,6 +3,7 @@
 #include "ozgemm/dgemm.h"
 
 #include "kernels.h"
+#include "ozgemm/kernel_variants.h"
 #include "ozgemm/modular.h"
 
 // Return from the calling function if a step fails.
@@ -124,6 +125,8 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
   profiled_launches_ = 0;
   const CrtTable* table = find_crt_table(options.num_moduli);
   if (!table || m < 0 || n < 0 || k < 0 || k > kMaxInnerDim ||
+      options.kernel_variant < Options::kAutomaticVariant ||
+      options.kernel_variant >= kNumKernelVariants ||
       lda < (m > 1 ? m : 1) || ldb < (k > 1 ? k : 1) || ldc < (m > 1 ? m : 1)) {
     return Status::kInvalidArgument;
   }
@@ -205,8 +208,8 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
                   layout_.residue_ld, layout_.b_stride);
   OZGEMM_TRY(mark(options.profile));
 
-  // Steps 3 and 4 for each modulus. Without fusion, the INT32 product is written to
-  // memory and read again by the reduction. The fused kernel avoids this round trip.
+  // Steps 3 and 4. Without fusion, the INT32 products are written to memory and read
+  // again by the reduction. The fused kernel avoids this round trip.
   const int32_t one = 1, zero = 0;
   // cuBLAS 13.3 returns "not supported" for many INT8 shapes, even if all sizes
   // are multiples of 4 or 8. Tried on several thousand shapes, it accepted every
@@ -217,43 +220,22 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
   //     padding rows of the product, which are never used.
   // The CUTLASS kernels read and write 16 bytes at a time and need the same padding.
   const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
-  if (options.single_launch) {
-    const ProductBatch batch{padded_m, n, padded_k,
-                             res_a_.as<int8_t>(), layout_.a_stride,
-                             res_b_.as<int8_t>(), layout_.b_stride, layout_.residue_ld,
-                             layout_.product_stride, layout_.product_ld};
-    uint8_t* r = r8_.as<uint8_t>();
-    if (options.backend == Backend::kFused) {
-      if (!launch_fused_products(batch, r, table)) return Status::kCudaError;
-      return mark(options.profile);
-    }
-    int32_t* p = p32_.as<int32_t>();
-    if (options.backend == Backend::kUnfused) {
-      if (!launch_unfused_products(batch, p, table)) return Status::kCudaError;
-    } else {
-      OZGEMM_TRY(from(cublasGemmStridedBatchedEx(
-          handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k, &one, batch.a,
-          CUDA_R_8I, layout_.residue_ld, batch.a_stride, batch.b, CUDA_R_8I,
-          layout_.residue_ld, batch.b_stride, &zero, p, CUDA_R_32I, layout_.product_ld,
-          batch.out_stride, table.num_moduli, CUBLAS_COMPUTE_32I,
-          CUBLAS_GEMM_DEFAULT)));
-    }
-    OZGEMM_TRY(mark(options.profile));
-    // The padding rows are reduced too. Their values are never used.
-    launch_reduce_all(p, r, layout_.product_stride, table);
-    return mark(options.profile);
-  }
+  const int variant = options.kernel_variant == Options::kAutomaticVariant
+                          ? select_kernel_variant(m, n, k)
+                          : options.kernel_variant;
 
-  for (int q = 0; q < table.num_moduli; ++q) {
-    const int8_t* res_a = res_a_.as<int8_t>() + q * layout_.a_stride;
-    const int8_t* res_b = res_b_.as<int8_t>() + q * layout_.b_stride;
+  // Each launch computes the products for moduli q to q + count - 1.
+  const int count = options.single_launch ? table.num_moduli : 1;
+  for (int q = 0; q < table.num_moduli; q += count) {
+    const ProductBatch batch{count, padded_m, n, padded_k,
+                             res_a_.as<int8_t>() + q * layout_.a_stride,
+                             int64_t(layout_.a_stride),
+                             res_b_.as<int8_t>() + q * layout_.b_stride,
+                             int64_t(layout_.b_stride), layout_.residue_ld,
+                             int64_t(layout_.product_stride), layout_.product_ld};
     uint8_t* r = r8_.as<uint8_t>() + q * layout_.product_stride;
     if (options.backend == Backend::kFused) {
-      if (!launch_fused_product(padded_m, n, padded_k, res_a, res_b,
-                                layout_.residue_ld, r, layout_.product_ld, table,
-                                q)) {
-        return Status::kCudaError;
-      }
+      if (!launch_fused(variant, batch, r, table, q)) return Status::kCudaError;
       OZGEMM_TRY(mark(options.profile));
       continue;
     }
@@ -261,25 +243,20 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
     const size_t kept = options.keep_products ? q : 0;
     int32_t* p = p32_.as<int32_t>() + kept * layout_.product_stride;
     if (options.backend == Backend::kUnfused) {
-      if (!launch_unfused_product(padded_m, n, padded_k, res_a, res_b,
-                                  layout_.residue_ld, p, layout_.product_ld)) {
-        return Status::kCudaError;
-      }
+      if (!launch_unfused(variant, batch, p)) return Status::kCudaError;
     } else {
       // The residues of A are stored transposed (k is contiguous).
-      OZGEMM_TRY(from(cublasGemmEx(
-          handle_, CUBLAS_OP_T, CUBLAS_OP_N, padded_m, n, padded_k, &one, res_a,
-          CUDA_R_8I, layout_.residue_ld, res_b, CUDA_R_8I, layout_.residue_ld, &zero,
-          p, CUDA_R_32I, layout_.product_ld, CUBLAS_COMPUTE_32I,
-          CUBLAS_GEMM_DEFAULT)));
+      OZGEMM_TRY(from(cublasGemmStridedBatchedEx(
+          handle_, CUBLAS_OP_T, CUBLAS_OP_N, batch.m, batch.n, batch.k, &one, batch.a,
+          CUDA_R_8I, batch.ld_in, batch.a_stride, batch.b, CUDA_R_8I, batch.ld_in,
+          batch.b_stride, &zero, p, CUDA_R_32I, batch.ld_out, batch.out_stride, count,
+          CUBLAS_COMPUTE_32I, CUBLAS_GEMM_DEFAULT)));
     }
     OZGEMM_TRY(mark(options.profile));
     // The padding rows are reduced too. Their values are never used.
-    launch_reduce(p, r, layout_.product_stride, table.modulus[q],
-                  table.barrett_mu[q], table.barrett_offset[q]);
+    launch_reduce(p, r, layout_.product_stride, count, table, q);
     OZGEMM_TRY(mark(options.profile));
   }
-
   return Status::kSuccess;
 }
 

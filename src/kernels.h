@@ -2,6 +2,8 @@
 // reports errors through cudaGetLastError. For .cu files only.
 #pragma once
 
+#include <cuda_runtime.h>
+
 #include <cstdint>
 
 #include "ozgemm/crt_table.h"
@@ -47,41 +49,40 @@ void launch_shifts(const Vectors& x, const int32_t* exponent, double norm2_limit
 void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& table,
                      int8_t* out, int ld, size_t stride);
 
-// INT32 products to UINT8 residues in [0, m). `count` must be a multiple of 4.
-void launch_reduce(const int32_t* p, uint8_t* r, size_t count, uint32_t m,
-                   uint32_t mu, uint32_t offset);
-
-// INT8 product for one modulus with a CUTLASS kernel. The rows of A and columns of
-// B are contiguous with leading dimension ld_in, the output is column-major with
-// leading dimension ld_out. m, k and both leading dimensions must be multiples of
-// 16. Return false if the kernel could not be started.
+// INT8 products of equal shape that one launch computes, one per modulus. Those of
+// different moduli are `stride` elements apart.
 //
-// Unfused: INT32 sums, to be followed by launch_reduce.
-bool launch_unfused_product(int m, int n, int k, const int8_t* a, const int8_t* b,
-                            int ld_in, int32_t* p, int ld_out);
-// Fused: residues in [0, m_q) for modulus number q of the table.
-bool launch_fused_product(int m, int n, int k, const int8_t* a, const int8_t* b,
-                          int ld_in, uint8_t* r, int ld_out, const CrtTable& table,
-                          int q);
-
-// The products for all moduli of a table. Those of different moduli are `stride`
-// elements apart. The requirements are the same as for a single product.
+// The rows of A and columns of B are contiguous with leading dimension ld_in, the output
+// is column-major with leading dimension ld_out. m, k, the leading dimensions and the
+// strides must be multiples of 16.
 struct ProductBatch {
+  int count;
   int m, n, k;
   const int8_t* a;
-  size_t a_stride;
+  int64_t a_stride;
   const int8_t* b;
-  size_t b_stride;
+  int64_t b_stride;
   int ld_in;
-  size_t out_stride;
+  int64_t out_stride;
   int ld_out;
 };
 
-// The kernels above, but with a single launch for all moduli.
-bool launch_unfused_products(const ProductBatch& p, int32_t* out, const CrtTable& table);
-bool launch_fused_products(const ProductBatch& p, uint8_t* out, const CrtTable& table);
-void launch_reduce_all(const int32_t* p, uint8_t* r, size_t stride,
-                       const CrtTable& table);
+// Compute the products with a CUTLASS kernel. `variant` is an index into
+// kKernelVariants. Return false if the kernel could not be started.
+//
+// Unfused: INT32 sums, to be followed by launch_reduce.
+bool launch_unfused(int variant, const ProductBatch& p, int32_t* out);
+// Fused: residues in [0, m). Product number i belongs to modulus number first + i of
+// the table.
+bool launch_fused(int variant, const ProductBatch& p, uint8_t* out,
+                  const CrtTable& table, int first);
+// Registers and other properties of these kernels.
+cudaError_t kernel_attributes(int variant, bool fused, cudaFuncAttributes* out);
+
+// INT32 products to UINT8 residues in [0, m), for `count` products as above. All
+// `stride` entries of each are reduced; `stride` must be a multiple of 4.
+void launch_reduce(const int32_t* p, uint8_t* r, size_t stride, int count,
+                   const CrtTable& table, int first);
 
 // Reconstruct the product and store alpha * AB + beta * C.
 void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,

@@ -67,8 +67,9 @@ struct Problem {
 template <typename Gemm>
 void run_cutlass(const Problem& p) {
   // Factors 1 for the new product and 0 for the old C.
-  const cutlass::Status status = ozgemm::launch_gemm<Gemm>(
-      p.m, p.n, p.k, p.a, p.k, p.b, p.k, p.c, p.m, {1, 0});
+  // A batch of one product has no use for the strides.
+  const ozgemm::ProductBatch batch{1, p.m, p.n, p.k, p.a, 0, p.b, 0, p.k, 0, p.m};
+  const cutlass::Status status = ozgemm::launch_gemm<Gemm>(batch, p.c, {1, 0});
   if (status != cutlass::Status::kSuccess) {
     std::fprintf(stderr, "CUTLASS failed: %s\n", cutlassGetStatusString(status));
     std::exit(1);
@@ -107,7 +108,7 @@ Kernel make_kernel() {
                 std::to_string(kSwizzle);
   kernel.run = run_cutlass<Gemm>;
   OZGEMM_CHECK_CUDA(cudaFuncGetAttributes(
-      &kernel.attributes, cutlass::Kernel<typename Gemm::GemmKernel>));
+      &kernel.attributes, cutlass::Kernel2<typename Gemm::GemmKernel>));
   // Local memory means registers were spilled to GPU memory inside the kernel.
   std::printf("%-20s %3d registers per thread, %zu bytes spilled, %zu KiB shared "
               "memory\n",

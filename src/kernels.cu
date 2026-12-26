@@ -302,15 +302,6 @@ __global__ void reduce_kernel(const int32_t* p, uint8_t* r, size_t words,
   }
 }
 
-void launch_reduce_products(const int32_t* p, uint8_t* r, size_t count, int products,
-                            const ReduceConstants& constants) {
-  const size_t words = count / 4;
-  const size_t blocks = (words + kThreads - 1) / kThreads;
-  // At most 65535 blocks; larger inputs are covered by the loop in the kernel.
-  const dim3 grid(static_cast<unsigned>(blocks < 65535 ? blocks : 65535), 1, products);
-  reduce_kernel<<<grid, kThreads>>>(p, r, words, constants);
-}
-
 // ---- Steps 5 and 6: reconstruction ----------------------------------------------------------
 
 // A thread computes 4 neighbouring entries of a column. Their residues for one
@@ -408,20 +399,19 @@ void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& tab
   }
 }
 
-void launch_reduce(const int32_t* p, uint8_t* r, size_t count, uint32_t m,
-                   uint32_t mu, uint32_t offset) {
-  launch_reduce_products(p, r, count, 1, {{m}, {mu}, {offset}});
-}
-
-void launch_reduce_all(const int32_t* p, uint8_t* r, size_t stride,
-                       const CrtTable& table) {
+void launch_reduce(const int32_t* p, uint8_t* r, size_t stride, int count,
+                   const CrtTable& table, int first) {
   ReduceConstants constants{};
-  for (int q = 0; q < table.num_moduli; ++q) {
-    constants.m[q] = table.modulus[q];
-    constants.mu[q] = table.barrett_mu[q];
-    constants.offset[q] = table.barrett_offset[q];
+  for (int i = 0; i < count; ++i) {
+    constants.m[i] = table.modulus[first + i];
+    constants.mu[i] = table.barrett_mu[first + i];
+    constants.offset[i] = table.barrett_offset[first + i];
   }
-  launch_reduce_products(p, r, stride, table.num_moduli, constants);
+  const size_t words = stride / 4;
+  const size_t blocks = (words + kThreads - 1) / kThreads;
+  // At most 65535 blocks; larger inputs are covered by the loop in the kernel.
+  const dim3 grid(static_cast<unsigned>(blocks < 65535 ? blocks : 65535), 1, count);
+  reduce_kernel<<<grid, kThreads>>>(p, r, words, constants);
 }
 
 void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,

@@ -1,26 +1,25 @@
-// CUTLASS kernels for one INT8 product per modulus. For .cu files only.
+// CUTLASS kernels for the INT8 products. For .cu files only.
 //
-//   ProductGemm   writes the INT32 sums, like cuBLAS. A second kernel reduces
-//                 them afterwards.
-//   FusedGemm     reduces each sum modulo m inside the kernel and writes UINT8.
+//   StoreProduct    output operator that writes the INT32 sums, like cuBLAS. A second
+//                   kernel reduces them afterwards.
+//   ReduceProduct   output operator that reduces each sum modulo m inside the kernel
+//                   and writes UINT8. This is the fused kernel.
 //
-// Both have the same tiles, pipeline and block order, and differ only in what
-// happens to a finished sum. Comparing them measures fusion alone. A comparison
-// with cuBLAS would mix it with the speed of the multiply loop.
-//
-// ProductGemms and FusedGemms do the same for all moduli in one launch.
+// Both kernels of a variant have the same tiles, pipeline and block order, and differ
+// only in what happens to a finished sum. Comparing them measures fusion alone. A
+// comparison with cuBLAS would mix it with the speed of the multiply loop.
 //
 // Memory per output element and modulus:
-//   ProductGemm + reduction   4 bytes written, 4 read, 1 written
-//   FusedGemm                 1 byte written
+//   StoreProduct + reduction   4 bytes written, 4 read, 1 written
+//   ReduceProduct              1 byte written
 #pragma once
 
 #include <cstdint>
 
 #include "cutlass/array.h"
 #include "cutlass/epilogue/thread/linear_combination_clamp.h"
-#include "cutlass/gemm/device/gemm.h"
 #include "cutlass/gemm/device/gemm_universal.h"
+#include "kernels.h"
 #include "ozgemm/crt_table.h"
 #include "ozgemm/modular.h"
 
@@ -51,23 +50,29 @@ class ReduceProduct {
   using FragmentAccumulator = cutlass::Array<int32_t, kCount>;
   static bool const kIsHeavy = false;  // small enough to unroll
 
-  // Constants of one modulus; see reduce_product() for their meaning. They are
-  // kernel arguments, not template arguments, so one compiled kernel serves all
-  // moduli. Reading them is as cheap as reading a register.
+  // Constants of all moduli in a launch; see reduce_product() for their meaning.
+  // Product number i of the launch is reduced with entry i. They are kernel
+  // arguments, not template arguments, so one compiled kernel serves all moduli.
+  // Reading them is as cheap as reading a register.
   struct Params {
-    uint32_t modulus = 0;
-    uint32_t mu = 0;
-    uint32_t offset = 0;
+    struct Constants {
+      uint32_t modulus = 0;
+      uint32_t mu = 0;
+      uint32_t offset = 0;
+    } of[kMaxModuli];
 
     Params() = default;
-    Params(const CrtTable& table, int q)
-        : modulus(table.modulus[q]),
-          mu(table.barrett_mu[q]),
-          offset(table.barrett_offset[q]) {}
+    // For moduli first to first + count - 1 of the table.
+    Params(const CrtTable& table, int first, int count) {
+      for (int i = 0; i < count; ++i) {
+        const int q = first + i;
+        of[i] = {table.modulus[q], table.barrett_mu[q], table.barrett_offset[q]};
+      }
+    }
   };
 
   CUTLASS_HOST_DEVICE explicit ReduceProduct(const Params& params)
-      : params_(params) {}
+      : constants_(params.of[product_number()]) {}
 
   // The old output is never read, because the result does not depend on it.
   CUTLASS_HOST_DEVICE bool is_source_needed() const { return false; }
@@ -83,8 +88,8 @@ class ReduceProduct {
     CUTLASS_PRAGMA_UNROLL
     for (int i = 0; i < kCount; ++i) {
       // Moduli are at most 256, so every value in [0, m) fits UINT8.
-      out[i] = static_cast<uint8_t>(reduce_product(sums[i], params_.modulus,
-                                                   params_.mu, params_.offset));
+      out[i] = static_cast<uint8_t>(reduce_product(
+          sums[i], constants_.modulus, constants_.mu, constants_.offset));
     }
     return out;
   }
@@ -97,26 +102,6 @@ class ReduceProduct {
   }
 
  private:
-  Params params_;
-};
-
-// The same for a launch that covers several moduli: product number q is reduced with
-// modulus number q of the table.
-class ReduceProducts : public ReduceProduct {
- public:
-  struct Params {
-    ReduceProduct::Params of[kMaxModuli];
-
-    Params() = default;
-    explicit Params(const CrtTable& table) {
-      for (int q = 0; q < table.num_moduli; ++q) of[q] = {table, q};
-    }
-  };
-
-  CUTLASS_HOST_DEVICE explicit ReduceProducts(const Params& params)
-      : ReduceProduct(params.of[product_number()]) {}
-
- private:
   // CUTLASS does not tell the output operator which product it works on. In a
   // batched launch this is the z index of the block.
   CUTLASS_HOST_DEVICE static int product_number() {
@@ -126,6 +111,8 @@ class ReduceProducts : public ReduceProduct {
     return 0;  // the CPU never runs the operator
 #endif
   }
+
+  Params::Constants constants_;
 };
 
 // ---- Kernels -----------------------------------------------------------------------
@@ -144,8 +131,14 @@ class ReduceProducts : public ReduceProduct {
 //
 // The multiply instruction clamps sums at the INT32 limits instead of wrapping.
 // For k <= kMaxInnerDim no sum gets there, so the result is exact.
+// One launch computes several products of equal shape, usually one per modulus. A
+// launch per modulus wastes time on small matrices. At n = 1024 a product has 64
+// tiles of 128 x 128, but the 108 processors (SMs) of an A100 have room for about 200
+// such blocks, and the next launch only starts when the last block of the previous one
+// is done. In one launch, the blocks of the next modulus move up as soon as there is
+// room.
 template <typename OutputOp, int kM, int kN, int kK, int kStages, int kSwizzle>
-using Int8Gemm = cutlass::gemm::device::Gemm<
+using Int8Gemm = cutlass::gemm::device::GemmUniversal<
     int8_t, cutlass::layout::RowMajor,                                  // A
     int8_t, cutlass::layout::ColumnMajor,                               // B
     typename OutputOp::ElementOutput, cutlass::layout::ColumnMajor,     // C
@@ -156,63 +149,53 @@ using Int8Gemm = cutlass::gemm::device::Gemm<
     OutputOp, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<kSwizzle>,
     kStages>;
 
-// The fastest shape up to n = 4096, and close to it above (results/README.md).
-using ProductGemm = Int8Gemm<StoreProduct, 128, 128, 64, 5, 8>;
-using FusedGemm = Int8Gemm<ReduceProduct, 128, 128, 64, 5, 8>;
-
-// Start a kernel and return at once. Pointers and leading dimensions of A and B
-// must be multiples of 16, and those of C multiples of OutputOp::kCount.
+// Start the products and return at once. Pointers, leading dimensions and strides of
+// the inputs must be multiples of 16, and those of the output of OutputOp::kCount.
 template <typename Gemm>
-cutlass::Status launch_gemm(
-    int m, int n, int k, const int8_t* a, int lda, const int8_t* b, int ldb,
-    typename Gemm::ElementC* c, int ldc,
-    const typename Gemm::EpilogueOutputOp::Params& output) {
+cutlass::Status launch_gemm(const ProductBatch& p,
+                            typename Gemm::GemmKernel::ElementC* out,
+                            const typename Gemm::EpilogueOutputOp::Params& output) {
   // CUTLASS computes C = A * B + (old C). The old C is never read here, so the
   // output can stand in for it.
-  typename Gemm::Arguments args{{m, n, k}, {a, lda}, {b, ldb},
-                                {c, ldc},  {c, ldc}, output};
+  typename Gemm::Arguments args(
+      cutlass::gemm::GemmUniversalMode::kBatched, {p.m, p.n, p.k}, p.count, output, p.a,
+      p.b, out, out, p.a_stride, p.b_stride, p.out_stride, p.out_stride,
+      int64_t{p.ld_in}, int64_t{p.ld_in}, int64_t{p.ld_out}, int64_t{p.ld_out});
   const cutlass::Status status = Gemm::can_implement(args);
   if (status != cutlass::Status::kSuccess) return status;
   return Gemm()(args);
 }
 
-// The same kernels for one launch that computes several products of equal shape.
-//
-// One launch per modulus wastes time on small matrices. At n = 1024 a product has 64
-// tiles, but the 108 processors (SMs) of an A100 have room for about 200 blocks, and
-// the next launch only starts when the last block of the previous one is done. In one
-// launch, the blocks of the next modulus move up as soon as there is room.
-template <typename OutputOp, int kM, int kN, int kK, int kStages, int kSwizzle>
-using Int8Gemms = cutlass::gemm::device::GemmUniversal<
-    int8_t, cutlass::layout::RowMajor,                                  // A
-    int8_t, cutlass::layout::ColumnMajor,                               // B
-    typename OutputOp::ElementOutput, cutlass::layout::ColumnMajor,     // C
-    int32_t,                                                            // sums
-    cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80,
-    cutlass::gemm::GemmShape<kM, kN, kK>, cutlass::gemm::GemmShape<64, 64, kK>,
-    cutlass::gemm::GemmShape<16, 8, 32>,                                // one mma.sync
-    OutputOp, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<kSwizzle>,
-    kStages>;
+// ---- Variants ------------------------------------------------------------------------
 
-using ProductGemms = Int8Gemms<StoreProduct, 128, 128, 64, 5, 8>;
-using FusedGemms = Int8Gemms<ReduceProducts, 128, 128, 64, 5, 8>;
+// The two kernels of one variant, without their template types. The files written by
+// tools/gen_kernel_variants.py each define one of these.
+struct VariantKernels {
+  bool (*unfused)(const ProductBatch& p, int32_t* out);
+  bool (*fused)(const ProductBatch& p, uint8_t* out, const CrtTable& table, int first);
+  cudaError_t (*attributes)(bool fused, cudaFuncAttributes* out);
+};
 
-// Start `count` products. Product number q uses the matrices at a + q * a_stride,
-// b + q * b_stride and c + q * c_stride. Otherwise like launch_gemm.
-template <typename Gemm>
-cutlass::Status launch_gemms(
-    int count, int m, int n, int k, const int8_t* a, int lda, int64_t a_stride,
-    const int8_t* b, int ldb, int64_t b_stride,
-    typename Gemm::GemmKernel::ElementC* c, int ldc, int64_t c_stride,
-    const typename Gemm::EpilogueOutputOp::Params& output) {
-  // As above, the output stands in for the old C, which is never read.
-  typename Gemm::Arguments args(cutlass::gemm::GemmUniversalMode::kBatched, {m, n, k},
-                                count, output, a, b, c, c, a_stride, b_stride,
-                                c_stride, c_stride, int64_t{lda}, int64_t{ldb},
-                                int64_t{ldc}, int64_t{ldc});
-  const cutlass::Status status = Gemm::can_implement(args);
-  if (status != cutlass::Status::kSuccess) return status;
-  return Gemm()(args);
+template <int kM, int kN, int kK, int kStages, int kSwizzle>
+constexpr VariantKernels variant_kernels() {
+  using Unfused = Int8Gemm<StoreProduct, kM, kN, kK, kStages, kSwizzle>;
+  using Fused = Int8Gemm<ReduceProduct, kM, kN, kK, kStages, kSwizzle>;
+  return {
+      [](const ProductBatch& p, int32_t* out) {
+        // Factors 1 for the product and 0 for the old content of the output.
+        return launch_gemm<Unfused>(p, out, {1, 0}) == cutlass::Status::kSuccess;
+      },
+      [](const ProductBatch& p, uint8_t* out, const CrtTable& table, int first) {
+        return launch_gemm<Fused>(p, out, {table, first, p.count}) ==
+               cutlass::Status::kSuccess;
+      },
+      [](bool fused, cudaFuncAttributes* out) {
+        // "Kernel2" is the function through which CUTLASS starts these kernels.
+        return fused ? cudaFuncGetAttributes(
+                           out, cutlass::Kernel2<typename Fused::GemmKernel>)
+                     : cudaFuncGetAttributes(
+                           out, cutlass::Kernel2<typename Unfused::GemmKernel>);
+      }};
 }
 
 }  // namespace ozgemm

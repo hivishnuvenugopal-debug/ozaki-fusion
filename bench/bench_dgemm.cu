@@ -11,7 +11,9 @@
 //                    [--moduli 14,16] [--backends cublas,unfused,fused]
 //                    [harness options]
 //   --backends   names of the backends. With "-each" added, for example "fused-each",
-//                every modulus has its own launch.
+//                every modulus has its own launch. With "@<name>" added at the end, for
+//                example "fused@128x128x64-p5-s8", that kernel variant is used for all
+//                shapes instead of the fastest one.
 //   --sizes      square products, m = n = k
 //   --k-values   inner dimensions at fixed m = n; none by default
 
@@ -32,6 +34,7 @@
 #include "harness.h"
 #include "ozgemm/check.h"
 #include "ozgemm/dgemm.h"
+#include "ozgemm/kernel_variants.h"
 
 namespace {
 
@@ -123,6 +126,7 @@ struct Setting {
   std::string name;  // as given on the command line
   ozgemm::Backend backend;
   bool single_launch;
+  int kernel_variant;
   int num_moduli;
 };
 
@@ -140,6 +144,7 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
     ozgemm::Options options;
     options.backend = s.backend;
     options.single_launch = s.single_launch;
+    options.kernel_variant = s.kernel_variant;
     options.num_moduli = s.num_moduli;
     options.profile = profiled;
     check(gemm.run(n, n, k, one, a.get(), n, b.get(), k, zero, c.get(), n, options));
@@ -152,8 +157,7 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
                                          reference.get(), n));
        }}};
   for (const Setting& s : settings) {
-    variants.push_back({{"oz2-" + s.name, n, n,
-                         k, s.num_moduli, work, "TFLOPS"},
+    variants.push_back({{"oz2-" + s.name, n, n, k, s.num_moduli, work, "TFLOPS"},
                         [&, s] { emulated(s, false); }});
   }
   const std::vector<ozbench::Result> results = bench.compare(variants);
@@ -183,15 +187,27 @@ std::vector<Setting> parse_settings(const std::string& backends,
   std::vector<Setting> settings;
   std::stringstream list(backends);
   for (std::string name; std::getline(list, name, ',');) {
+    const size_t at = name.find('@');
+    const std::string backend = name.substr(0, at);
+    int variant = ozgemm::Options::kAutomaticVariant;
+    if (at != std::string::npos) {
+      variant = 0;
+      while (variant < ozgemm::kNumKernelVariants &&
+             name.substr(at + 1) != ozgemm::kKernelVariants[variant].name) {
+        ++variant;
+      }
+    }
     bool known = false;
     for (auto b : {ozgemm::Backend::kCublas, ozgemm::Backend::kUnfused,
                    ozgemm::Backend::kFused}) {
       const std::string single = ozgemm::backend_name(b);
-      if (name != single && name != single + "-each") continue;
-      known = true;
-      for (int q : moduli) settings.push_back({name, b, name == single, q});
+      if (backend != single && backend != single + "-each") continue;
+      known = variant < ozgemm::kNumKernelVariants;
+      for (int q : moduli) {
+        settings.push_back({name, b, backend == single, variant, q});
+      }
     }
-    if (!known) throw std::invalid_argument("unknown backend: " + name);
+    if (!known) throw std::invalid_argument("unknown backend or kernel variant: " + name);
   }
   return settings;
 }

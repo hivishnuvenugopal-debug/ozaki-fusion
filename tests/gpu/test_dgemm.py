@@ -44,8 +44,9 @@ def bits(x):
 
 
 def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0,
-             backend="cublas"):
-    """Call the library. `pad` is added to every leading dimension."""
+             backend="cublas", variant=-1):
+    """Call the library. `pad` is added to every leading dimension. `variant` is the
+    number of a kernel variant, or -1 for the automatic choice."""
     m, k = a.shape
     n = b.shape[1]
 
@@ -65,8 +66,8 @@ def gpu_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, pad=0,
     p32 = np.zeros((num_moduli, n, m), np.int32)
     r8 = np.zeros((num_moduli, n, m), np.uint8)
     status = lib.oz_run(
-        *backend_arguments(backend), m, n, k, num_moduli, ctypes.c_double(alpha),
-        pointer(pa), m + pad, pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
+        *backend_arguments(backend), variant, m, n, k, num_moduli,
+        ctypes.c_double(alpha), pointer(pa), m + pad, pointer(pb), k + pad, ctypes.c_double(beta), pointer(pc), m + pad,
         ctypes.byref(native), pointer(s), pointer(t), pointer(a_res),
         pointer(b_res), pointer(p32), pointer(r8))
     if pad and status == SUCCESS and not np.isnan(pc[m:]).all():
@@ -129,6 +130,27 @@ class DgemmTest(unittest.TestCase):
                 with self.subTest(shape=(m, n, k)):
                     a, b = self.inputs(m, n, k, 0.5)
                     self.check_all_stages(a, b, 2)
+
+    def test_every_kernel_variant(self):
+        # Sizes below, at and just above the tiles of all variants (64 to 256).
+        for m, n, k in ((1, 1, 1), (64, 128, 32), (257, 129, 65), (129, 257, 200),
+                        (300, 520, 31)):
+            for num_moduli in (14, 16, 20):
+                a, b = self.inputs(m, n, k, 0.5)
+                want = oz.ozaki2_gemm(a, b, num_moduli)
+                for variant in range(lib.oz_num_kernel_variants()):
+                    for backend in BACKENDS:
+                        if backend.startswith("cublas"):
+                            continue
+                        with self.subTest(shape=(m, n, k), N=num_moduli,
+                                          variant=variant, backend=backend):
+                            got = gpu_gemm(a, b, num_moduli, pad=1, backend=backend,
+                                           variant=variant)
+                            self.assertEqual((got["status"], got["native"]),
+                                             (SUCCESS, 0))
+                            np.testing.assert_array_equal(got["r8"], want["r8"])
+                            np.testing.assert_array_equal(bits(got["c"]),
+                                                          bits(want["c"]))
 
     def test_backends_agree_on_large_matrices(self):
         # Many tiles in every direction, too large for the exact reference. The
@@ -272,6 +294,9 @@ class DgemmTest(unittest.TestCase):
         one = np.ones((2, 2))
         for num_moduli in (1, 21):
             self.assertEqual(gpu_gemm(one, one, num_moduli)["status"], INVALID_ARGUMENT)
+        for variant in (-2, lib.oz_num_kernel_variants()):
+            self.assertEqual(gpu_gemm(one, one, variant=variant)["status"],
+                             INVALID_ARGUMENT)
         k = oz.MAX_K + 1
         self.assertEqual(gpu_gemm(np.ones((1, k)), np.ones((k, 1)), 2)["status"],
                          INVALID_ARGUMENT)

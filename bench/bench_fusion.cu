@@ -36,6 +36,7 @@
 #include "kernels.h"
 #include "ozgemm/check.h"
 #include "ozgemm/crt_table.h"
+#include "ozgemm/kernel_variants.h"
 
 namespace {
 
@@ -71,17 +72,13 @@ class Problem {
         CUBLAS_COMPUTE_32I, CUBLAS_GEMM_DEFAULT));
   }
   void unfused_gemm() const {
-    require(ozgemm::launch_unfused_product(m_, n_, k_, a_.get(), b_.get(), k_,
-                                           p_.get(), m_));
+    require(ozgemm::launch_unfused(variant_, batch_, p_.get()));
   }
   void reduce() const {
-    ozgemm::launch_reduce(p_.get(), r_.get(), p_.size(), table_.modulus[kModulus],
-                          table_.barrett_mu[kModulus],
-                          table_.barrett_offset[kModulus]);
+    ozgemm::launch_reduce(p_.get(), r_.get(), p_.size(), 1, table_, kModulus);
   }
   void fused() const {
-    require(ozgemm::launch_fused_product(m_, n_, k_, a_.get(), b_.get(), k_, r_.get(),
-                                         m_, table_, kModulus));
+    require(ozgemm::launch_fused(variant_, batch_, r_.get(), table_, kModulus));
   }
 
   const Buffer<uint8_t>& result() const { return r_; }
@@ -96,6 +93,11 @@ class Problem {
   Buffer<int32_t> p_;
   Buffer<uint8_t> r_;
   const ozgemm::CrtTable& table_ = *ozgemm::find_crt_table(kNumModuli);
+  // A batch of one product has no use for the strides.
+  const ozgemm::ProductBatch batch_{1,        m_, n_, k_, a_.get(), 0,
+                                    b_.get(), 0,  k_, 0,  m_};
+  // The same variant for both kernels, chosen as in the library.
+  const int variant_ = ozgemm::select_kernel_variant(m_, n_, k_);
 };
 
 __global__ void count_different_kernel(const uint8_t* x, const uint8_t* y,
