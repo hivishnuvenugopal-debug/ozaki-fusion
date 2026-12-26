@@ -118,6 +118,13 @@ add_executable(bench_fusion bench/bench_fusion.cu)
 target_link_libraries(bench_fusion PRIVATE ozgemm ozgemm_bench)
 target_include_directories(bench_fusion PRIVATE src)
 
+# This library against GEMMul8 and fp64-emu. Off by default, because it needs
+# their sources and PyTorch.
+option(OZGEMM_COMPARE "Build bench_compare; needs scripts/build_competitors.sh" OFF)
+if(OZGEMM_COMPARE)
+  include(cmake/Competitors.cmake)
+endif()
+
 # ---- Tests -------------------------------------------------------------------
 enable_testing()
 

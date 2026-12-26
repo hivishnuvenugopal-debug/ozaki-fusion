@@ -215,6 +215,13 @@ void bench_shape(ozbench::Harness& bench, cublasHandle_t handle,
     variants.push_back(
         {{kernel.name, m, n, k, 1, ops, "TOPS"}, [&] { kernel.run(p); }});
   }
+  // The same call with more workspace than cuBLAS allocates by default. Any gain
+  // would mean that the default handle is not a fair opponent.
+  const ozbench::HandleWithWorkspace medium(32), large(256);  // MiB
+  variants.push_back({{"cublas-32MiB", m, n, k, 1, ops, "TOPS"},
+                      [&] { run_cublas(medium.get(), p); }});
+  variants.push_back({{"cublas-256MiB", m, n, k, 1, ops, "TOPS"},
+                      [&] { run_cublas(large.get(), p); }});
   const std::vector<ozbench::Result> results = bench.compare(variants);
 
   // Time ratios are what the crossover formula needs, so show them directly.

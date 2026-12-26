@@ -1,6 +1,7 @@
 // GPU buffers and random input data for the benchmarks. For .cu files only.
 #pragma once
 
+#include <cublas_v2.h>
 #include <cuda_runtime.h>
 
 #include <cstddef>
@@ -26,6 +27,26 @@ class Buffer {
  private:
   T* data_ = nullptr;
   size_t count_;
+};
+
+// A cuBLAS handle with its own workspace of a given size in GPU memory, instead of
+// the small default one. cuBLAS may choose a slower algorithm when the workspace is
+// too small, and it does not report this.
+class HandleWithWorkspace {
+ public:
+  explicit HandleWithWorkspace(size_t mebibytes) : memory_(mebibytes << 20) {
+    OZGEMM_CHECK_CUBLAS(cublasCreate(&handle_));
+    OZGEMM_CHECK_CUBLAS(cublasSetWorkspace(handle_, memory_.get(), memory_.size()));
+  }
+  // The handle goes first: it must not outlive the memory it uses.
+  ~HandleWithWorkspace() { cublasDestroy(handle_); }
+  HandleWithWorkspace(const HandleWithWorkspace&) = delete;
+  HandleWithWorkspace& operator=(const HandleWithWorkspace&) = delete;
+  cublasHandle_t get() const { return handle_; }
+
+ private:
+  Buffer<char> memory_;
+  cublasHandle_t handle_ = nullptr;
 };
 
 // Number of 256-thread blocks that covers `count` items, limited so that large
