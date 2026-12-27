@@ -228,6 +228,34 @@ m = n = 8192, 16 moduli, job 30253384:
   the products grows with k. So the share that it saves falls as k grows.
 - `fused` overtakes native DGEMM between k = 512 and 1024.
 
+## What does the time consist of?
+
+`scripts/perf_model.py` describes the time of each step by a fixed cost and a cost for
+each unit of work. It was fitted to jobs 30253160, 30253161 and 30253384, all with 16
+moduli. Jobs 30253162 and 30253383 are kept for checking it. They were
+used before to judge the kernel selection, but not in the fit.
+
+| Part | Fitted value |
+|---|---|
+| Multiply loop, CUTLASS kernels | 557 TOPS, 89% of the INT8 peak |
+| Multiply loop, cuBLAS | 589 TOPS at k = 256, falling to 394 at k = 16384 |
+| Output entry in the fused kernel, for each modulus | 1.30 ps |
+| Writing INT32 instead, in the unfused kernel | 0.27 ps more |
+| Separate reduction | 3.02 ps |
+| Scaling / residues / reconstruction, memory traffic | 1.81 / 1.33 / 1.03 TB/s |
+
+- **What fusion saves is 3.3 ps for each output entry and modulus**, 92% of it the
+  separate reduction. The model takes this as independent of k, and that fits the data.
+- The time of a whole DGEMM is the sum of its steps: the predicted sum differs from the
+  time measured without events between the steps by 1.2% on average and 6.8% at most (33
+  cases). Those times come from the same job as the steps, so this does not yet test
+  other shapes.
+- Mean errors on the fitted data are 0.5 to 4.3% for the steps. The largest are in short
+  steps: 18% for the reduction at n = 1024 and 15% for the scaling at k = 256.
+- Small outputs are slow partly because blocks do not fill the GPU evenly. At n = 512, 256
+  blocks need three rounds on 108 processors, so 21% of the places stay empty.
+- The slowdown of cuBLAS with k is described, not explained.
+
 ## Does it matter which kernel variant is used?
 
 Little, as long as it is a good one. `tools/gen_kernel_variants.py` generates six, which

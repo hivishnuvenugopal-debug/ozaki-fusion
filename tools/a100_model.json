@@ -1,0 +1,27 @@
+{
+  "fitted_to_jobs": [
+    "30253160",
+    "30253161",
+    "30253384"
+  ],
+  "parameters": {
+    "scaling_start": 3.3652556064705094e-05,
+    "scaling_entry": 4.409127804900957e-12,
+    "residues_start": 8.857217413800926e-06,
+    "residues_byte": 7.512996907493578e-13,
+    "crt_start": 9.825260383023543e-06,
+    "crt_byte": 9.72016097319468e-13,
+    "cublas_start": 1.9165640974001652e-05,
+    "cublas_entry": 2.3161343407697685e-12,
+    "cublas_multiply": 2.9942778736289126e-15,
+    "cublas_slowdown": 2.7935048377943596e-16,
+    "native_start": 2.3967317611268987e-05,
+    "native_entry": 2.7353590410273078e-12,
+    "native_multiply": 1.056017078976943e-13,
+    "product_start": 1.2482842513147577e-05,
+    "product_entry": 1.2971613068011283e-12,
+    "product_multiply": 3.587782722314445e-15,
+    "product_int32": 2.7456924622250887e-13,
+    "reduction_entry": 3.0209691849068653e-12
+  }
+}

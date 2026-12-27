@@ -180,6 +180,16 @@ python3 scripts/plot_all.py
 `toolchain_check` multiplies INT8 matrices with cuBLAS and with a CUTLASS
 kernel, and requires both to match a CPU result exactly.
 
+To fit the performance model to stored results (needs NumPy):
+
+```bash
+python3 scripts/perf_model.py fit tools/a100_model.json \
+    --products results/30253160/variants.csv results/30253161/variants.csv \
+    --steps results/30253384
+```
+
+The model is explained at the top of `scripts/perf_model.py`.
+
 ## Layout
 
 | Path | Content |
@@ -187,12 +197,12 @@ kernel, and requires both to match a CPU result exactly.
 | `bench/` | Benchmark harness |
 | `cmake/` | Pinned CUTLASS download |
 | `env/` | Levante toolchain and personal settings template |
-| `scripts/` | Copy to Levante, build, plot |
+| `scripts/` | Copy to Levante, build, plot, performance model |
 | `include/` | C++ headers: public interface, CRT constants, exact arithmetic |
 | `reference/` | Exact Python reference of the scheme |
 | `results/` | Raw benchmark data |
 | `src/` | The library: GPU kernels and the DGEMM driver |
 | `slurm/` | Test and benchmark jobs |
 | `tests/` | Tests of the reference, CRT constants and harness; `tests/gpu/` compares the library with the reference |
-| `tools/` | Toolchain check, generators for CRT tables and kernel variants, tuning script |
+| `tools/` | Toolchain check, generators for CRT tables and kernel variants, tuning script and its result, fitted model |
 | `docs/` | Plan and task list |
