@@ -113,6 +113,7 @@ records 36 of them. Totals are always measured without profiling.
 - [x] 5.8 Resume bullets using measured numbers only
 - [x] Added: independent review of code, data and claims. Fixed the list of moduli, calls after
       an earlier error, very wide C and several statements; measured unfused panels
+- [x] Added: warning about badly scaled inputs, with its hit rate and its cost measured
 - [ ] 5.9 Optional: run the `cublas` backend on a rented B200
 
 | Success measure | Target | Result |

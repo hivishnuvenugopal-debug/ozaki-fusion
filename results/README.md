@@ -35,6 +35,8 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30253709 | `bench_compare` again with the tuned kernels |
 | 30263548 | Accuracy again with the final list of moduli |
 | 30263550 | `bench_dgemm`, 16 moduli, with the final list of moduli |
+| 30263937 | Accuracy with 10 other random seeds and the answer of the check for badly scaled inputs |
+| 30263938 | `bench_dgemm`, `fused` without and with (`-checked`) this check |
 | 30263547, 30263551, 30263549 | Unfused products in panels (`bench_panels`), k = 256, 1024, 4096 |
 
 **The list of moduli changed at the end.** Jobs before 30263547 used one without 241, although
@@ -175,9 +177,44 @@ Each modulus adds about 4 bits, and each bit of spread costs almost one. 16 modu
 enough for 10 bits, 19 for 20 bits, and for 30 bits or more no available number is.
 Relative to the exact entry it is one modulus more. With 40 bits and 16 moduli, the error
 of the worst entry is 24 times the entry itself. Such inputs would have to be rescaled
-before the call. The library does not detect them.
+before the call. The library warns about them, see the next section.
 
 All numbers: `python3 scripts/summarize_accuracy.py results/30263548/accuracy_sweep.csv`.
+
+## Does the library notice badly scaled inputs?
+
+It notices the failure above every time, but not every inaccurate result. The check bounds the
+average error of each row and column of C relative to abs(A) abs(B), and warns if the largest is
+above 1e-15. The limit was chosen on other, smaller matrices. Job 30263937 uses random seeds
+that had not been used before. "Inaccurate" means that the largest error relative to abs(A)
+abs(B) is above that of native DGEMM:
+
+| Input | Moduli | Inaccurate, warning | Inaccurate, no warning | Accurate, warning | Accurate, no warning |
+|---|---|---|---|---|---|
+| Graded, 0 to 40 bits | 13 to 20 | 788 | 0 | 42 | 370 |
+| | 16 | 90 | 0 | 20 | 40 |
+| phi = 0 to 4 | 13 to 20 | 681 | 232 | 114 | 1133 |
+| | 16 | 70 | 50 | 6 | 144 |
+
+- **For graded inputs, whole rows and columns are bad**, so the average shows it.
+- **For large phi, only a few entries are bad.** The average stays small and the check is silent.
+  With 16 moduli, the largest error without a warning is 2.2e-09, at phi = 4. A bound for
+  each entry would need abs(A) abs(B), which is as much work as another DGEMM.
+- Warnings without need come from cases close to the limit. With 16 moduli and graded inputs,
+  all 20 are at 10 bits, the largest spread for which 16 moduli are enough.
+- Nothing is cut off from integers of moderate size, so they never cause a warning.
+
+Time of `fused` with the check, job 30263938:
+
+| | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
+|---|---|---|---|---|---|---|---|---|
+| Without, ms | 0.204 | 0.910 | 5.51 | 36.9 | 273.0 | 4.00 | 7.12 | 20.3 |
+| With, ms | 0.287 | 1.070 | 5.93 | 38.5 | 277.9 | 4.19 | 7.39 | 21.1 |
+| Extra | 41% | 18% | 7% | 4% | 2% | 5% | 4% | 4% |
+
+It reads both matrices twice more, and starts eight small kernels, which is what costs most for
+small matrices. At n = 2048, `fused` is faster than native DGEMM only without the check. All
+other results in this file were measured without it.
 
 ## How much faster are the steps around the products?
 

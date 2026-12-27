@@ -39,8 +39,8 @@ enum class Backend {
 
 const char* backend_name(Backend b);  // "cublas", "unfused" or "fused"
 
-// Settings of a call. The defaults are the fastest ones that are as accurate as native
-// DGEMM for ordinary inputs; README.md shows inputs for which they are not.
+// Settings of a call. The defaults are as accurate as native DGEMM for ordinary inputs;
+// README.md shows inputs for which they are not. Only check_scaling = false is faster.
 struct Options {
   // More moduli keep more bits but cost one more INT8 product each. 16 keep
   // about 55 bits per entry at k = 16384, slightly more than FP64 has.
@@ -64,7 +64,8 @@ struct Options {
 
   // Find out whether the inputs are scaled so badly that the result is less accurate than
   // that of native DGEMM; read the answer with scaling_check(). The result C is the same
-  // with and without it.
+  // with and without it. On an A100 it adds 2 to 7% to the time from n = 4096 on, but 18%
+  // at n = 2048 and 41% at n = 1024.
   bool check_scaling = true;
 
   // Measure each phase with GPU events; read the result with phase_times().

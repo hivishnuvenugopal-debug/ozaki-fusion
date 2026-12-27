@@ -15,8 +15,8 @@ fusion is measured on its own.
   this library is 4% slower to 32% faster.
 - **Limits:** slower than native DGEMM for small matrices (n = 1024) and small k (up to 512).
   As accurate as native DGEMM for ordinary inputs, but **not** if entries within a row of A or
-  a column of B differ by many orders of magnitude, and such inputs are not detected; see
-  [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
+  a column of B differ by many orders of magnitude. The library warns about most such inputs,
+  but not all; see [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
 
 All backends give the same result bit for bit. Small shapes are compared with an exact
 reference, large ones, up to n = 8192, with each other and with native DGEMM.
@@ -126,7 +126,22 @@ number of moduli whose largest error is no larger than that of native DGEMM, for
 - **Known failure:** the columns of A have very different sizes and the rows of B make
   up for it. 16 moduli are enough for sizes spread over 10 bits, but from 30 bits on not
   even 20 are. With 40 bits, 16 moduli give errors of 9.6e-08 relative to abs(A) abs(B),
-  where native DGEMM has 4.7e-16. The library does not detect such inputs.
+  where native DGEMM has 4.7e-16.
+
+**The library checks for this** after every call; `scaling_check()` gives the answer. From the
+parts of the entries that it cuts off, it computes a bound for the average error of each row
+and column of C, and warns above 1e-15. Tested with 10 new random seeds and 13 to 20 moduli:
+
+| Input | Less accurate than native DGEMM | of these with a warning | Warnings without need |
+|---|---|---|---|
+| Known failure, 0 to 40 bits | 788 cases | 788 | 42 of 412 |
+| Entries spread by phi = 0 to 4 | 913 cases | 681 | 114 of 1247 |
+
+- **No warning is no guarantee.** An average hides single bad entries, which is what happens
+  for large phi. Finding them would take another matrix product.
+- **The check takes time:** 2% at n = 16384, 4% at 8192, 7% at 4096, 18% at 2048 and 41% at
+  1024. All speeds on this page are measured without it. `options.check_scaling = false`
+  turns it off.
 
 Details: [results/README.md](results/README.md).
 
@@ -176,6 +191,10 @@ ozgemm::Dgemm gemm;        // keeps its workspace between calls
 ozgemm::Options options;   // 16 moduli and the fused kernel by default
 // C = alpha * A * B + beta * C, column-major matrices in GPU memory
 ozgemm::Status status = gemm.run(m, n, k, alpha, a, lda, b, ldb, beta, c, ldc, options);
+
+ozgemm::ScalingCheck check;
+status = gemm.scaling_check(&check);   // waits for the GPU
+if (check.warning) { /* badly scaled: use more moduli or native DGEMM */ }
 ```
 
 - No transposed inputs, one GPU, k at most 131071.

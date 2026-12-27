@@ -1,0 +1,11 @@
+command         ./build/bench_accuracy --first-seed 101
+date            2026-12-27T09:11:19+01:00
+job             30263937 on l50000
+source          5b46d1579a924bcc0e4534a8a8ec315f884c5dd2
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-1b095001-1b50-0ee0-9c87-c2f14108b392, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 44, 71.22 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-1b095001-1b50-0ee0-9c87-c2f14108b392, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 52, 103.24 W, 500.00 W, 0x0000000000000000
