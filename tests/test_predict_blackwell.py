@@ -1,5 +1,7 @@
 """Tests of scripts/predict_blackwell.py with invented GPUs."""
 
+import contextlib
+import io
 import json
 import sys
 import unittest
@@ -55,6 +57,18 @@ class PredictTest(unittest.TestCase):
         scaled = blackwell.scale(PARAMETERS, gpu, "supply")["product_multiply"]
         self.assertAlmostEqual(scaled / (PARAMETERS["product_multiply"] - 0.9 * ideal), 1,
                                places=12)
+
+    def test_published_values_can_be_compared(self):
+        # Every published row gets a line, below two lines of table header.
+        path = ROOT / "docs" / "published_b200.csv"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            blackwell.compare(PARAMETERS, path)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines) - 2, len(path.read_text().splitlines()) - 1)
+        # 137.1 published, 139 predicted for the same shape and number of moduli.
+        self.assertIn("| GEMMul8 | 16384 | 16384 | 16 | 137.1 | 139 (115 to 171) | +2% "
+                      "| yes | 1.09 ms |", lines)
 
     def test_range_contains_the_central_value_and_respects_the_peak(self):
         for gpu in blackwell.GPUS.values():

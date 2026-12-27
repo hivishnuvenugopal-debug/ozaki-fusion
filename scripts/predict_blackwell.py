@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Predict the emulated DGEMM on Blackwell GPUs from the model fitted on the A100.
 
-Usage: predict_blackwell.py PARAMETERS_JSON
+Usage: predict_blackwell.py PARAMETERS_JSON [PUBLISHED_CSV]
 
-PARAMETERS_JSON is written by perf_model.py. Nothing was measured on Blackwell. Each cost
-of the A100 model is scaled with the hardware figure that limits it:
+PARAMETERS_JSON is written by perf_model.py. With PUBLISHED_CSV (docs/published_b200.csv),
+the predictions for the B200 are compared with published measurements instead of listed.
+
+Nothing was measured on Blackwell here. Each cost of the A100 model is scaled with the
+hardware figure that limits it:
 
     fixed cost of a step      unchanged
     steps around the products, and the cost of output entries
@@ -28,6 +31,7 @@ the ordinary processors, grows by nearly the same factor as the bandwidth (3.8),
 makes little difference which of the two limits them.
 """
 
+import csv
 import json
 import sys
 
@@ -88,11 +92,36 @@ def predict(parameters, gpu, terms, int8_operations=0):
             max(times(slowest)) * MARGIN)
 
 
+def compare(parameters, path):
+    """Print published rates on a B200 next to the predicted ones."""
+    print("| Program | n | k | Moduli | Published | Predicted (range) | Error | In range "
+          "| Missing time |\n|---|---|---|---|---|---|---|---|---|")
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            backend, n, k = r["backend"], int(r["n"]), int(r["k"])
+            moduli, published = int(r["num_moduli"]), float(r["tflops"])
+            terms = (perf_model.native(n, k) if backend == "native"
+                     else perf_model.dgemm(backend, n, k, moduli))
+            work = 2 * n * n * k
+            times = predict(parameters, GPUS["B200"], terms, work * moduli)
+            low, middle, high = (1e-12 * work / t for t in reversed(times))
+            # A fixed cost that the model lacks would show as the same time everywhere.
+            missing = 1e-12 * work / published - times[1]
+            print(f"| {r['program']} | {n} | {k} | {moduli} | {published:g} "
+                  f"| {middle:.0f} ({low:.0f} to {high:.0f}) "
+                  f"| {middle / published - 1:+.0%} "
+                  f"| {'yes' if low <= published <= high else 'no'} "
+                  f"| {missing * 1e3:.2f} ms |")
+
+
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     with open(sys.argv[1]) as f:
         parameters = json.load(f)["parameters"]
+    if len(sys.argv) == 3:
+        compare(parameters, sys.argv[2])
+        return
 
     def rates(gpu, backend, n, k, moduli=16):
         """Central rate and range in TFLOPS as text."""
