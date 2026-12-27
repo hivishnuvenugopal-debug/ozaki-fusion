@@ -10,6 +10,7 @@
 #include "ozgemm/dgemm.h"
 #include "ozgemm/kernel_variants.h"
 #include "ozgemm/numerics.h"
+#include "whole_matrix.h"
 
 namespace {
 
@@ -90,6 +91,67 @@ int oz_run(int backend, int single_launch, int kernel_variant, int m, int n, int
   cudaFree(db);
   cudaFree(dc);
   return ok ? static_cast<int>(status) : 100;
+}
+
+// An n x n x n call after a failure. Returns its ozgemm::Status, or 100 if the failure
+// that was to come first did not happen.
+//   own_failure = 0   the caller's own cudaMalloc fails
+//   own_failure = 1   a call of the library that needs far too much memory fails
+int oz_run_after_failure(int backend, int own_failure) {
+  constexpr int n = 64, huge = 200000;
+  const ozbench::Buffer<double> x(3 * n * n);
+  ozbench::fill_random(x, 1);
+  ozgemm::Dgemm gemm;
+  ozgemm::Options options;
+  options.backend = static_cast<ozgemm::Backend>(backend);
+  auto call = [&](int m, int k) {
+    return gemm.run(m, m, k, 1.0, x.get(), m, x.get() + n * n, k, 0.0,
+                    x.get() + 2 * n * n, m, options);
+  };
+  if (own_failure) {
+    // Fails before any kernel starts, so the small matrices are not read outside.
+    if (call(huge, 16) != ozgemm::Status::kOutOfMemory) return 100;
+  } else {
+    void* memory = nullptr;
+    if (cudaMalloc(&memory, size_t{1} << 44) == cudaSuccess) return 100;
+  }
+  const int status = static_cast<int>(call(n, n));
+  cudaDeviceSynchronize();
+  return status;
+}
+
+// All backends on one large shape, every entry of C compared on the GPU.
+//   different[0], [1]   entries in which `cublas` and `unfused` differ from `fused`
+//   largest             largest difference of `fused` from native DGEMM, relative to the
+//                       largest entry
+// Returns the first ozgemm::Status that is not success.
+int oz_compare_large(int m, int n, int k, double* different, double* largest) {
+  using ozgemm::Backend;
+  const size_t count = size_t(m) * n;
+  const ozbench::Buffer<double> a(size_t(m) * k), b(size_t(k) * n), c(count), fused(count);
+  ozbench::fill_random(a, 1);
+  ozbench::fill_random(b, 2);
+  ozgemm::Dgemm gemm;
+  auto run = [&](Backend backend, double* out) {
+    ozgemm::Options options;
+    options.backend = backend;
+    return static_cast<int>(gemm.run(m, n, k, 1.0, a.get(), m, b.get(), k, 0.0, out, m,
+                                     options));
+  };
+  if (const int status = run(Backend::kFused, fused.get())) return status;
+  int i = 0;
+  for (Backend backend : {Backend::kCublas, Backend::kUnfused}) {
+    if (const int status = run(backend, c.get())) return status;
+    different[i++] = double(ozbench::compare_all(c.get(), fused.get(), count).different);
+  }
+  cublasHandle_t handle;
+  OZGEMM_CHECK_CUBLAS(cublasCreate(&handle));
+  const double one = 1.0, zero = 0.0;
+  OZGEMM_CHECK_CUBLAS(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, m, n, k, &one,
+                                  a.get(), m, b.get(), k, &zero, c.get(), m));
+  *largest = ozbench::compare_all(fused.get(), c.get(), count).largest;
+  OZGEMM_CHECK_CUBLAS(cublasDestroy(handle));
+  return 0;
 }
 
 int oz_num_kernel_variants() { return ozgemm::kNumKernelVariants; }

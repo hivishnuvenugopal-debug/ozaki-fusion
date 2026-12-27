@@ -39,13 +39,13 @@ from math import prod
 
 import numpy as np
 
-# Pairwise coprime moduli, largest first, so that N moduli give the largest
-# possible product. They need not be prime: 256 = 2^8, 255 = 3*5*17,
+# Pairwise coprime moduli: from 256 downwards, every number that shares no factor with
+# the ones before it. They need not be prime: 256 = 2^8, 255 = 3*5*17,
 # 253 = 11*23, 247 = 13*19 and 217 = 7*31 share no factor with each other or
 # with the primes in the list. 256 is the largest modulus whose balanced
 # residues fit INT8.
-MODULI = (256, 255, 253, 251, 247, 239, 233, 229, 227, 223,
-          217, 211, 199, 197, 193, 191, 181, 179, 173, 167)
+MODULI = (256, 255, 253, 251, 247, 241, 239, 233, 229, 227,
+          223, 217, 211, 199, 197, 193, 191, 181, 179, 173)
 
 # A product of two INT8 values is at most 128^2 = 2^14, and the sum of k of them
 # must stay at or below 2^31 - 1.

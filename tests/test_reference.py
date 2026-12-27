@@ -32,6 +32,13 @@ class ModuliTest(unittest.TestCase):
             for other in oz.MODULI[:i]:
                 self.assertEqual(gcd(m, other), 1, (m, other))
 
+    def test_no_modulus_is_left_out(self):
+        # Every number between the largest and the smallest modulus is in the list or
+        # shares a factor with a larger one that is.
+        for x in range(min(oz.MODULI), 257):
+            free = all(gcd(x, m) == 1 for m in oz.MODULI if m > x)
+            self.assertEqual(x in oz.MODULI, free, x)
+
     def test_crt_weights(self):
         for count in range(2, len(oz.MODULI) + 1):
             moduli = oz.select_moduli(count)

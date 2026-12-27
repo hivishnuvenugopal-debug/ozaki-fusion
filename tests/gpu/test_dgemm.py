@@ -166,6 +166,35 @@ class DgemmTest(unittest.TestCase):
                     self.assertTrue((got["r8"] == want["r8"]).all())
                     self.assertTrue((bits(got["c"]) == bits(want["c"])).all())
 
+    def test_every_entry_of_large_matrices(self):
+        # Sizes at which parts of the code run that small ones do not reach: the reduction
+        # needs more than 65535 blocks, and the products of all moduli together have more
+        # than 2^32 entries. A wrong residue would change an entry by orders of magnitude.
+        for m, n, k in ((8192, 8192, 8192), (16384, 16384, 64)):
+            with self.subTest(shape=(m, n, k)):
+                different = np.full(2, np.nan)
+                largest = ctypes.c_double(np.nan)
+                self.assertEqual(lib.oz_compare_large(m, n, k, pointer(different),
+                                                      ctypes.byref(largest)), SUCCESS)
+                self.assertEqual(different.tolist(), [0, 0])
+                self.assertLess(largest.value, 1e-12)
+
+    def test_very_wide_matrix(self):
+        # More columns than the reconstruction could handle with 16 per block. One product
+        # per entry of C has at most 106 bits and is rounded once, as in FP64.
+        n = 1_100_000
+        a, b = np.array([[0.7]]), self.rng.random((1, n)) - 0.5
+        got = gpu_gemm(a, b, num_moduli=20, backend="fused")
+        self.assertEqual((got["status"], got["native"]), (SUCCESS, 0))
+        np.testing.assert_array_equal(bits(got["c"]), bits(a * b))
+
+    def test_works_after_a_failure(self):
+        for backend in range(3):
+            for own_failure in (0, 1):
+                with self.subTest(backend=BACKENDS[backend], own_failure=own_failure):
+                    self.assertEqual(lib.oz_run_after_failure(backend, own_failure),
+                                     SUCCESS)
+
     def test_phase_times(self):
         # Every phase must be measured once: the phases follow each other without
         # gaps, so they add up to the total. 1 microsecond per event covers the

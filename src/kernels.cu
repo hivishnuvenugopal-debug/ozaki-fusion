@@ -429,10 +429,12 @@ void launch_crt(const uint8_t* r, int ld, size_t stride, int m, int n,
   for (int l = kLimbs - 1; l >= 0; --l) product = product * 0x1p32 + table.product[l];
   const double inverse = 1.0 / product;
   // Up to 16 columns per block, but fewer for a small matrix, so that there are
-  // enough blocks for all processors of the GPU.
+  // enough blocks for all processors of the GPU. For a very wide matrix more, because
+  // CUDA allows only 65535 blocks in y.
   const int row_blocks = div_up(m, kThreads * kCrtRows);
   const size_t wanted = size_t(row_blocks) * n / 1024;
-  const int columns = wanted < 1 ? 1 : wanted > 16 ? 16 : static_cast<int>(wanted);
+  const int preferred = wanted < 1 ? 1 : wanted > 16 ? 16 : static_cast<int>(wanted);
+  const int columns = max(preferred, div_up(n, 65535));
   const dim3 grid(row_blocks, div_up(n, columns));
   with_num_moduli(table.num_moduli, [&](auto num_moduli) {
     crt_kernel<num_moduli()><<<grid, kThreads>>>(r, ld, stride, m, n, columns, shift_a,

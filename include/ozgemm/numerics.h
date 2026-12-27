@@ -90,7 +90,7 @@ struct EntryPieces {
 inline constexpr int kPieceBits = 22;
 
 // Pieces needed for N moduli. By the choice of the shift, |X| <= sqrt(M / 2),
-// which is below 2^65.8 for 17 moduli and below 2^77 for 20.
+// which is below 2^65.98 for 17 moduli and below 2^77.2 for 20.
 OZGEMM_HOST_DEVICE inline constexpr int pieces_needed(int num_moduli) {
   return num_moduli <= 17 ? 3 : 4;
 }

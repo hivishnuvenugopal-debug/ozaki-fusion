@@ -59,7 +59,14 @@ Status DeviceBuffer::reserve(size_t bytes) {
   OZGEMM_TRY(from(cudaFree(data_)));
   data_ = nullptr;
   bytes_ = 0;
-  OZGEMM_TRY(from(cudaMalloc(&data_, bytes)));
+  const Status status = from(cudaMalloc(&data_, bytes));
+  if (status != Status::kSuccess) {
+    // CUDA also stores the error. The caller gets it as the status, so remove it, or
+    // the next function that asks for stored errors would report it again.
+    data_ = nullptr;
+    cudaGetLastError();
+    return status;
+  }
   bytes_ = bytes;
   return Status::kSuccess;
 }
@@ -140,6 +147,8 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
     // A and B are not needed if they do not take part in the result.
     if (!c || (k != 0 && alpha != 0.0)) return Status::kInvalidArgument;
   }
+  // An error from before this call would look like one of its kernels having failed.
+  cudaGetLastError();
   OZGEMM_TRY(init());
 
   auto native = [&] {

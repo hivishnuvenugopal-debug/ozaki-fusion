@@ -103,7 +103,8 @@ class DeviceBuffer {
 };
 
 // Holds the workspace and the cuBLAS handle. Not safe for use by several threads
-// at once. Work is placed on the default stream of the current GPU. run() waits
+// at once. Work is placed on the default stream of the current GPU, which must be the
+// same in all calls, because the workspace stays on the GPU of the first one. run() waits
 // once, for the NaN/Inf check of the scaling, and returns before the rest has
 // finished.
 class Dgemm {
@@ -120,6 +121,9 @@ class Dgemm {
   // truncated product. As in BLAS, C is not read if beta = 0.
   //
   // If A or B contains NaN or Inf, the call is passed on to native DGEMM.
+  //
+  // Clears the error that CUDA has stored for this thread. If the memory does not
+  // suffice, C is unchanged and the call can be repeated with other options.
   Status run(int m, int n, int k, double alpha, const double* a, int lda,
              const double* b, int ldb, double beta, double* c, int ldc,
              const Options& options);

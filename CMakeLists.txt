@@ -145,6 +145,11 @@ add_executable(bench_fusion bench/bench_fusion.cu)
 target_link_libraries(bench_fusion PRIVATE ozgemm ozgemm_bench)
 target_include_directories(bench_fusion PRIVATE src)
 
+# Unfused products in panels that fit the cache, as a stronger opponent for fusion.
+add_executable(bench_panels bench/bench_panels.cu)
+target_link_libraries(bench_panels PRIVATE ozgemm ozgemm_bench)
+target_include_directories(bench_panels PRIVATE src)
+
 # Every kernel variant on many shapes, as input for tools/tune_kernels.py.
 add_executable(bench_variants bench/bench_variants.cu)
 target_link_libraries(bench_variants PRIVATE ozgemm ozgemm_bench)

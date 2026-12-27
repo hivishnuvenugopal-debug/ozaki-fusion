@@ -20,8 +20,6 @@
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
 
-#include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -35,6 +33,7 @@
 #include "ozgemm/check.h"
 #include "ozgemm/dgemm.h"
 #include "ozgemm/kernel_variants.h"
+#include "whole_matrix.h"
 
 namespace {
 
@@ -78,26 +77,6 @@ class PhaseFile {
  private:
   std::FILE* file_ = nullptr;
 };
-
-// Largest difference in 8 columns spread over the matrix, relative to the
-// largest entry. A coarse check that large runs compute the right thing; the
-// bit-exact tests use small matrices.
-double column_difference(const Buffer<double>& x, const Buffer<double>& y, int n) {
-  std::vector<double> a(n), b(n);
-  double difference = 0, largest = 0;
-  for (int c = 0; c < 8; ++c) {
-    const size_t offset = size_t(c) * (n - 1) / 7 * n;
-    OZGEMM_CHECK_CUDA(cudaMemcpy(a.data(), x.get() + offset, n * sizeof(double),
-                                 cudaMemcpyDeviceToHost));
-    OZGEMM_CHECK_CUDA(cudaMemcpy(b.data(), y.get() + offset, n * sizeof(double),
-                                 cudaMemcpyDeviceToHost));
-    for (int i = 0; i < n; ++i) {
-      ozbench::keep_largest(difference, std::fabs(a[i] - b[i]));
-      largest = std::max(largest, std::fabs(b[i]));
-    }
-  }
-  return difference / largest;
-}
 
 ozgemm::PhaseTimes profile(const std::function<void()>& call, ozgemm::Dgemm& gemm) {
   using Times = ozgemm::PhaseTimes;
@@ -171,7 +150,9 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
                 settings[i].name.c_str(), settings[i].num_moduli,
                 t.scale * 1e3, t.residues * 1e3, t.gemm * 1e3,
                 t.reduce * 1e3, t.crt * 1e3, sum * 1e3, 100 * sum / total);
-    const double difference = column_difference(c, reference, n);
+    // A wrong residue changes an entry by far more than this limit, so a coarse limit is
+    // enough. Bit-exact tests exist for smaller matrices.
+    const double difference = ozbench::compare_all(c.get(), reference.get(), count).largest;
     std::printf("       largest difference from native: %.1e\n", difference);
     // 14 moduli keep 47 bits per entry in the worst case studied here, so even
     // the least accurate setting must be far below this limit.
