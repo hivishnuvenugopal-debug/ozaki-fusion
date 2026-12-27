@@ -105,7 +105,7 @@ records 36 of them. Totals are always measured without profiling.
 
 - [x] 5.1 Fit the performance model on part of the A100 data
 - [x] 5.2 Check it on A100 sizes left out of the fit
-- [ ] 5.3 Compare the k* written down on Day 3 with the measured crossover
+- [x] 5.3 Compare the k* written down on Day 3 with the measured crossover
 - [ ] 5.4 Predict B200 and B300 separately, with an uncertainty range
 - [ ] 5.5 Compare with published B200 results only after the prediction is written down
 - [ ] 5.6 README: main plot, method, results, limits, earlier work, how to reproduce

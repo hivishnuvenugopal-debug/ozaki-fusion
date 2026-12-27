@@ -101,3 +101,35 @@ brackets. The last two columns are the time saved by fusion, measured and
   starting a kernel is not in the model.
 
 These gaps are the input for the full model on Day 5.
+
+# The crossover in the finished library (Day 5)
+
+The library has changed since: all moduli run in one launch, and the kernel is chosen by
+shape. Total time of a DGEMM with 16 moduli at m = n = 8192, job 30262891 (30253384 for
+k = 256 to 8192). Below 3% counts as a tie.
+
+| k | unfused, ms | fused, ms | Saved by fusion | Products alone: fused against unfused |
+|---|---|---|---|---|
+| 256 | 7.83 | 4.01 | 49% | -21% |
+| 1024 | 10.80 | 7.11 | 34% | -9% |
+| 4096 | 23.87 | 20.40 | 15% | -1.5% |
+| 8192 | 41.05 | 37.18 | 9.4% | -2.1% |
+| 16384 | 74.39 | 70.93 | 4.7% | -0.5% |
+| 24576 | 108.58 | 105.42 | 2.9%, tie | +0.5% |
+| 32768 | 143.38 | 139.61 | 2.6%, tie | +0.9% |
+| 49152 | 210.92 | 209.07 | 0.9%, tie | +1.0% |
+| 65536 | 343.34 | 345.19 | -0.5%, tie | +2.0% |
+
+- **There is no crossover that matters.** Fusion saves less and less as k grows, and from
+  about k = 24576 the two are tied. `unfused` is never ahead by more than 0.5%.
+- **The sign changes between 49152 and 65536, where k* = 50,000 was predicted. This does
+  not confirm the model.** Both points are ties, and the prediction called the number
+  fragile. "Beyond k = 16384 a tie is the honest expectation" was the useful part of it.
+- The premise of a slightly slower fused loop holds at large k: its products take about 1%
+  longer from k = 24576 on. The fixed saving of about 3 ms still outweighs that at 49152.
+- The Day 5 model gives both kernels the same loop, so it predicts no crossover at all. This
+  is right for the whole range it was fitted to, k up to 16384.
+- Against `cublas`, the predicted "no crossover" holds up to 65536. `fused` takes 23 to 32%
+  less time from k = 16384 on.
+- Emulated times jump at k = 65536. The CUTLASS products take 25% longer per unit of k than
+  at 49152, those of cuBLAS 9%. Native DGEMM does not change. The cause is still unknown.

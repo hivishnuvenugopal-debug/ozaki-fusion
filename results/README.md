@@ -30,6 +30,7 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30262589, 30262590 | `bench_dgemm`, 16 moduli, 21 shapes that were not measured before, to check the performance model |
 | 30262636 | `bench_dgemm` at m = n = 2560 with neighbouring values of k, to find out why some of them are slow |
 | 30262697, 30262698 | The 21 shapes of 30262589 and 30262590 again, after k is rounded up to a multiple of 64 |
+| 30262891 | `bench_dgemm` at m = n = 8192 with k up to 65536, to look for the crossover predicted on Day 3 |
 | 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds |
 | 30253709 | `bench_compare` again with the tuned kernels |
 
