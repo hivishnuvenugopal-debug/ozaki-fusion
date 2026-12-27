@@ -1,0 +1,11 @@
+command         ./build/bench_dgemm --moduli 16 --sizes 1536,2560,5000,7000,10240 --k-sweep-mn 10240 --k-values 384,640,900,1280,2048,3000
+date            2026-12-27T08:04:48+01:00
+job             30262590 on l50181
+source          5b2307541837c00296f77099ae7189a739e52397
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-51f3c1be-2cce-2ddd-cd14-8e09056409f1, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 67.01 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-51f3c1be-2cce-2ddd-cd14-8e09056409f1, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 52, 95.58 W, 500.00 W, 0x0000000000000000

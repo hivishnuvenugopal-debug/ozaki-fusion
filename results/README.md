@@ -27,6 +27,8 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30253383 | The same on 12 further shapes, to judge the final selection |
 | 30253384 | `bench_dgemm`, 16 moduli, with a sweep over k. `@128x128x64-p5-s8` means that this variant was used for all shapes, as before the tuning |
 | 30253385 | `bench_dgemm`, 14 and 15 moduli |
+| 30262589, 30262590 | `bench_dgemm`, 16 moduli, 21 shapes that were not measured before, to check the performance model |
+| 30262636 | `bench_dgemm` at m = n = 2560 with neighbouring values of k, to find out why some of them are slow |
 | 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds |
 | 30253709 | `bench_compare` again with the tuned kernels |
 
@@ -255,6 +257,55 @@ used before to judge the kernel selection, but not in the fit.
 - Small outputs are slow partly because blocks do not fill the GPU evenly. At n = 512, 256
   blocks need three rounds on 108 processors, so 21% of the places stay empty.
 - The slowdown of cuBLAS with k is described, not explained.
+
+## Does the model predict other shapes?
+
+Yes, except where k is not close to a multiple of 32. There it exposed a weakness of the
+library. The parameters were stored and the criteria written down (`docs/TASKS.md`) before
+this check. Errors of the predicted times:
+
+| Held-out data | Jobs | Mean error | Largest | Within 10% |
+|---|---|---|---|---|
+| Products, 24 shapes, `fused` | 30253162, 30253383 | 1.5% | 6.6% | 24 of 24 |
+| Products, 24 shapes, `unfused` | same | 1.6% | 10.4% | 23 of 24 |
+| Whole DGEMM, 14 and 15 moduli, three backends | 30253385 | 1.2% | 6.9% | 48 of 48 |
+| Whole DGEMM, 21 new shapes, three backends | 30262589, 30262590 | 7.7% | 41.4% | 48 of 63 |
+| Native DGEMM, 21 new shapes | same | 2.9% | 7.6% | 21 of 21 |
+
+The 14 and 15 moduli were measured at shapes that the fit has seen with 16.
+
+**The target of 10% for every time was missed.** The 15 large errors are the three backends
+at five shapes, k = 900, 1700, 1800, 3500 and 5000. All are 19 to 41% slower than
+predicted, because the products take longer. The library rounded k up to a multiple of 16.
+If the result is not also a multiple of 32, every backend is slow, cuBLAS included. Time of
+the `fused` products at m = n = 2560, job 30262636:
+
+| k | 1792 | 1800 | 1820 | 1840 | 1856 |
+|---|---|---|---|---|---|
+| Rounded up to 16 | 1792 | 1808 | 1824 | 1840 | 1856 |
+| Remainder after slices of 64 | 0 | 16 | 32 | 48 | 0 |
+| Time in ms | 0.815 | 1.264 | 0.888 | 1.281 | 0.840 |
+
+The CUTLASS kernels take the incomplete slice first, so all later slices start at an address
+shifted by the remainder. The likely reason for the cost is that GPU memory is read in
+sectors of 32 bytes: with a shift of 16, a read touches one sector more. That cuBLAS works
+the same way is a guess from the same pattern.
+
+Which way of computing is faster (ties are times within 3%):
+
+| Choice | Right, 21 new shapes | Always the same answer |
+|---|---|---|
+| `fused` or `unfused` | 21 of 21 | 21 |
+| `fused` or native | 17 of 20 | 11 |
+| `unfused` or native | 17 of 19 | 14 |
+| `cublas` or native | 19 of 20 | 16 |
+
+- `fused` also beats `unfused` in the products of all 24 other shapes. So the target of 90%
+  is met, but it needs no model. The choice against native does: the model is right in 53
+  of 59 cases, against 41 without it.
+- All six wrong picks are at the slow values of k.
+- What fusion saves is predicted within 4 percentage points at every shape, the slow ones
+  included.
 
 ## Does it matter which kernel variant is used?
 
