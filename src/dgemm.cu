@@ -214,12 +214,16 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
   // cuBLAS 13.3 returns "not supported" for many INT8 shapes, even if all sizes
   // are multiples of 4 or 8. Tried on several thousand shapes, it accepted every
   // one with m and k multiples of 16 and any n, so round both up.
-  //  k: the residues are followed by zeros up to residue_ld. The added products
-  //     are 0 and cannot cause an overflow.
+  //  k: up to residue_ld, a multiple of 64. The residues are followed by zeros up to
+  //     there. The added products are 0 and cannot cause an overflow. Multiples of 16
+  //     would do for correct results, but not for speed: the kernels work in slices of
+  //     64 and take an incomplete one first. If it is 16 or 48 deep, all later slices
+  //     start at an address that is not a multiple of 32 bytes, and the products take
+  //     about 50% longer. cuBLAS shows the same slowdown.
   //  m: the added rows of A hold arbitrary values. Their results land in the
   //     padding rows of the product, which are never used.
   // The CUTLASS kernels read and write 16 bytes at a time and need the same padding.
-  const int padded_m = round_up(m, 16), padded_k = round_up(k, 16);
+  const int padded_m = round_up(m, 16), padded_k = layout_.residue_ld;
   const int variant = options.kernel_variant == Options::kAutomaticVariant
                           ? select_kernel_variant(m, n, k)
                           : options.kernel_variant;
