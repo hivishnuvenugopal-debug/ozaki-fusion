@@ -21,6 +21,9 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 printf '%s\n' "$version" > SOURCE_VERSION
 
-rsync -az --exclude='.git/' --exclude='build*/' --exclude='results/' \
+# Raw results are created on the remote side and copied from there, so they are left
+# out here. Only their description is copied, because a test reads it.
+rsync -az --exclude='.git/' --exclude='build*/' \
+  --include='/results/' --include='/results/README.md' --exclude='/results/*' \
   ./ "${OZGEMM_REMOTE:?set OZGEMM_REMOTE in env/local.sh}/"
 echo "synced to $OZGEMM_REMOTE"
