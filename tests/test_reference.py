@@ -148,6 +148,36 @@ class SchemeTest(unittest.TestCase):
                     bound = oz.unscale_exact(bound, r["s"], r["t"])
                     self.assertTrue((np.abs(error) < bound).all())
 
+    def test_scaling_loss_bounds_the_average_error(self):
+        # Compared with the exact errors, on ordinary and on badly scaled inputs. The last
+        # few digits of the bound are rounded, hence the factor.
+        for count in (4, 10, 16):
+            for spread in (0, 30):
+                with self.subTest(N=count, spread=spread):
+                    a, b = self.inputs(7, 9, 40, 0.5)
+                    g = self.rng.integers(-spread // 2, spread // 2 + 1, 40)
+                    a, b = np.ldexp(a, g), np.ldexp(b, -g[:, None])
+                    r = oz.ozaki2_gemm(a, b, count)
+                    error = np.abs(oz.unscale_exact(r["x"], r["s"], r["t"])
+                                   - oz.exact_product(a, b))
+                    size = oz.exact_product(np.abs(a), np.abs(b))
+                    # Columns of C weighted with 2^t, and rows with 2^s.
+                    t = [Fraction(2) ** int(v) for v in r["t"]]
+                    s = [Fraction(2) ** int(v) for v in r["s"]]
+                    worst = max(max((error @ t) / (size @ t)),
+                                max((s @ error) / (s @ size)))
+                    loss = oz.scaling_loss(a, b, r["s"], r["t"])
+                    self.assertGreater(worst, 0)
+                    self.assertLessEqual(float(worst), loss * (1 + 1e-12))
+                    self.assertLess(loss, 100 * float(worst))  # not far too large
+
+    def test_scaling_loss_is_zero_if_nothing_is_cut_off(self):
+        a = self.rng.integers(-9, 9, (5, 30)) * 1.0
+        b = self.rng.integers(-9, 9, (30, 6)) * 1.0
+        a[2] = 0  # a row without any product must not give 0 / 0
+        s, t = oz.compute_shifts(a, b, oz.select_moduli(16))
+        self.assertEqual(oz.scaling_loss(a, b, s, t), 0.0)
+
     def test_integer_input_gives_exact_result(self):
         # Small integers lose nothing in the truncation, so the result must be
         # the correctly rounded product.

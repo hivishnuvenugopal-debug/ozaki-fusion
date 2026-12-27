@@ -93,6 +93,40 @@ int oz_run(int backend, int single_launch, int kernel_variant, int m, int n, int
   return ok ? static_cast<int>(status) : 100;
 }
 
+// The check for badly scaled inputs. `c` gets the result with the check and `c_without`
+// the one without it. Returns the ozgemm::Status, or 100 if something else failed.
+int oz_scaling_check(int m, int n, int k, int num_moduli, const double* a, int lda,
+                     const double* b, int ldb, double* c, double* c_without,
+                     int32_t* s, int32_t* t, int* checked, double* error, int* warning) {
+  static ozgemm::Dgemm gemm;  // reused, so an old answer would be noticed
+  const ozbench::Buffer<double> da(size_t(lda) * k + 1), db(size_t(ldb) * n + 1),
+      dc(size_t(m) * n + 1);
+  OZGEMM_CHECK_CUDA(
+      cudaMemcpy(da.get(), a, size_t(lda) * k * 8, cudaMemcpyHostToDevice));
+  OZGEMM_CHECK_CUDA(
+      cudaMemcpy(db.get(), b, size_t(ldb) * n * 8, cudaMemcpyHostToDevice));
+  ozgemm::Options options;
+  options.num_moduli = num_moduli;
+  for (double* out : {c_without, c}) {
+    options.check_scaling = out == c;
+    const ozgemm::Status status = gemm.run(m, n, k, 1.0, da.get(), lda, db.get(), ldb, 0.0,
+                                           dc.get(), m, options);
+    if (status != ozgemm::Status::kSuccess) return static_cast<int>(status);
+    ozgemm::ScalingCheck check;
+    if (gemm.scaling_check(&check) != ozgemm::Status::kSuccess) return 100;
+    if (!options.check_scaling && check.checked) return 100;
+    *checked = check.checked;
+    *error = check.error;
+    *warning = check.warning;
+    if (fetch(out, m, n, dc.get(), m) != cudaSuccess) return 100;
+  }
+  if (*checked && (fetch(s, m, 1, gemm.shifts_a(), m) != cudaSuccess ||
+                   fetch(t, n, 1, gemm.shifts_b(), n) != cudaSuccess)) {
+    return 100;
+  }
+  return 0;
+}
+
 // An n x n x n call after a failure. Returns its ozgemm::Status, or 100 if the failure
 // that was to come first did not happen.
 //   own_failure = 0   the caller's own cudaMalloc fails

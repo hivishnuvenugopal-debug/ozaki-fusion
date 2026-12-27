@@ -12,14 +12,15 @@
 //            all. The emulation scales whole rows of A and columns of B, so it loses
 //            the small entries.
 //
-// Output: accuracy_sweep.csv with the three measures of error_measure.h.
+// Output: accuracy_sweep.csv with the three measures of error_measure.h, and the error that
+// the library itself reports in its check for badly scaled inputs.
 // num_moduli = 0 is native DGEMM. scripts/summarize_accuracy.py finds the smallest
 // sufficient number of moduli.
 //
 // The errors depend on k but not on m or n, except that more entries make it more
 // likely to meet a bad one. So m = n = 1024 throughout, and all entries are checked.
 //
-// Usage: bench_accuracy [--k-values 1024,4096,16384] [--seeds 10]
+// Usage: bench_accuracy [--k-values 1024,4096,16384] [--seeds 10] [--first-seed 1]
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
@@ -95,21 +96,22 @@ class Output {
     const std::string path = std::string(dir) + "/accuracy_sweep.csv";
     file_ = std::fopen(path.c_str(), "wx");  // "x": never replace old results
     if (!file_) throw std::runtime_error("cannot create " + path);
-    std::fputs("input,spread,k,seed,num_moduli,relative,componentwise,normwise\n",
+    std::fputs("input,spread,k,seed,num_moduli,relative,componentwise,normwise,"
+               "scaling_check\n",
                file_);
   }
   ~Output() {
     if (file_) std::fclose(file_);
   }
   void add(const char* input, double spread, int k, int seed, int num_moduli,
-           const ozbench::Errors& e) {
+           const ozbench::Errors& e, double scaling_check) {
     std::printf("%-6s %4.1f  k=%-5d seed %d  N=%-2d  relative %.1e  componentwise %.1e"
-                "  normwise %.1e\n",
+                "  normwise %.1e  check %.1e\n",
                 input, spread, k, seed, num_moduli, e.relative, e.componentwise,
-                e.normwise);
+                e.normwise, scaling_check);
     if (!file_) return;
-    std::fprintf(file_, "%s,%g,%d,%d,%d,%.6g,%.6g,%.6g\n", input, spread, k, seed,
-                 num_moduli, e.relative, e.componentwise, e.normwise);
+    std::fprintf(file_, "%s,%g,%d,%d,%d,%.6g,%.6g,%.6g,%.6g\n", input, spread, k, seed,
+                 num_moduli, e.relative, e.componentwise, e.normwise, scaling_check);
     std::fflush(file_);
   }
 
@@ -142,7 +144,7 @@ void run_case(Output& output, cublasHandle_t handle, ozgemm::Dgemm& gemm, Input 
   const double one = 1.0, zero = 0.0;
   OZGEMM_CHECK_CUBLAS(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, k, &one,
                                   a.get(), n, b.get(), k, &zero, c.get(), n));
-  output.add(name, spread, k, seed, 0, measure.errors(c.get()));
+  output.add(name, spread, k, seed, 0, measure.errors(c.get()), 0);
 
   // The backends give identical results, so one of them is enough.
   ozgemm::Options options;
@@ -153,7 +155,9 @@ void run_case(Output& output, cublasHandle_t handle, ozgemm::Dgemm& gemm, Input 
     OZGEMM_CHECK_CUDA(cudaMemset(c.get(), 0xFF, c.size() * sizeof(double)));
     check(gemm.run(n, n, k, one, a.get(), n, b.get(), k, zero, c.get(), n, options));
     if (gemm.used_native()) throw std::runtime_error("native DGEMM was used");
-    output.add(name, spread, k, seed, num_moduli, measure.errors(c.get()));
+    ozgemm::ScalingCheck scaling;
+    check(gemm.scaling_check(&scaling));
+    output.add(name, spread, k, seed, num_moduli, measure.errors(c.get()), scaling.error);
   }
 }
 
@@ -161,7 +165,7 @@ void run_case(Output& output, cublasHandle_t handle, ozgemm::Dgemm& gemm, Input 
 
 int main(int argc, char** argv) try {
   std::vector<int> k_values = {1024, 4096, 16384};
-  int seeds = 10;
+  int seeds = 10, first_seed = 1;
   const ozbench::Options options = ozbench::parse_options(argc, argv);
   for (size_t i = 0; i < options.rest.size(); i += 2) {
     const std::string& name = options.rest[i];
@@ -172,6 +176,8 @@ int main(int argc, char** argv) try {
       k_values = ozbench::parse_int_list(name, options.rest[i + 1]);
     } else if (name == "--seeds") {
       seeds = ozbench::parse_positive_int(name, options.rest[i + 1]);
+    } else if (name == "--first-seed") {
+      first_seed = ozbench::parse_positive_int(name, options.rest[i + 1]);
     } else {
       throw std::invalid_argument("unknown option: " + name);
     }
@@ -181,7 +187,7 @@ int main(int argc, char** argv) try {
   OZGEMM_CHECK_CUBLAS(cublasCreate(&handle));
   ozgemm::Dgemm gemm;
   for (int k : k_values) {
-    for (int seed = 1; seed <= seeds; ++seed) {
+    for (int seed = first_seed; seed < first_seed + seeds; ++seed) {
       for (double phi : {0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0}) {
         run_case(output, handle, gemm, Input::kPhi, phi, k, seed);
       }

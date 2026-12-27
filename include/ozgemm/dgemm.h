@@ -62,6 +62,11 @@ struct Options {
   int kernel_variant = kAutomaticVariant;
   static constexpr int kAutomaticVariant = -1;
 
+  // Find out whether the inputs are scaled so badly that the result is less accurate than
+  // that of native DGEMM; read the answer with scaling_check(). The result C is the same
+  // with and without it.
+  bool check_scaling = true;
+
   // Measure each phase with GPU events; read the result with phase_times().
   bool profile = false;
 
@@ -82,7 +87,28 @@ struct PhaseTimes {
   double gemm = 0;      // INT8 products, all moduli; includes reduction if fused
   double reduce = 0;    // INT32 to UINT8, all moduli; 0 if fused
   double crt = 0;       // reconstruction and rounding to FP64
-  double total = 0;     // first to last event, including gaps between phases
+  double total = 0;     // first to last event, including gaps between phases, but
+                        // without the check for badly scaled inputs
+};
+
+// Answer of the check for badly scaled inputs.
+//
+// The emulation scales whole rows of A and columns of B and cuts off what is then below 1.
+// An entry that is small in its row but meets a large one in B loses digits that matter,
+// which never happens to native DGEMM.
+struct ScalingCheck {
+  // False if nothing was checked: the option was off, there was no product to compute, or
+  // native DGEMM was used.
+  bool checked = false;
+  // Upper bound of the average error in the worst row or column of C, relative to
+  // |A| |B|. 0 if nothing was cut off. Usually several times the true error.
+  double error = 0;
+  // error > kLimit: use more moduli, or native DGEMM.
+  bool warning = false;
+
+  // No warning does not guarantee that every single entry is accurate, because the error
+  // is an average. See results/README.md for inputs on which the check was tested.
+  static constexpr double kLimit = 1e-15;
 };
 
 // GPU memory that only grows, so repeated calls do not allocate again.
@@ -130,6 +156,9 @@ class Dgemm {
 
   // Whether the last call used native DGEMM.
   bool used_native() const { return used_native_; }
+
+  // Whether the inputs of the last successful call were badly scaled. Waits for the GPU.
+  Status scaling_check(ScalingCheck* out);
 
   // Phase times of the last call made with options.profile. Waits for the GPU.
   Status phase_times(PhaseTimes* out);
@@ -179,7 +208,12 @@ class Dgemm {
   ScalingFlags* flags_ = nullptr;  // CPU memory, written by the scaling kernels
   cudaEvent_t scaled_ = nullptr;   // the flags are complete
 
+  double* loss_ = nullptr;         // CPU memory, result of the check
+  cudaEvent_t loss_known_ = nullptr;
+  bool checked_ = false;
+
   DeviceBuffer partial_, exponent_;  // scaling
+  DeviceBuffer loss_sums_;           // check of the scaling, with its result at the end
   DeviceBuffer shift_a_, shift_b_, res_a_, res_b_, p32_, r8_;
 };
 

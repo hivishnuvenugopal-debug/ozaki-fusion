@@ -212,6 +212,7 @@ void run_own(ozbench::Harness& bench, AccuracyFile& accuracy, cublasHandle_t han
     ozgemm::Options options;
     options.backend = backend;
     options.num_moduli = num_moduli;
+    options.check_scaling = false;  // the other libraries have no such check
     variants.push_back(
         {named(ozgemm::backend_name(backend), num_moduli), [&, options] {
            const ozgemm::Status s =

@@ -44,10 +44,12 @@ constexpr int kColumnChunk = 4096;  // entries per block for columns of B
 // blocks, on a few of the 108 processors (SMs) of the GPU. So shorten the chunks
 // until there are about 512 blocks.
 int row_chunk(int count, int k) {
+  // Every chunk is a block in y, of which CUDA allows 65535. Only the check of the scaling
+  // has vectors so long that this matters, because k is limited but m and n are not.
+  const int least = max(kMinRowChunk, div_up(div_up(k, 65535), kBatch) * kBatch);
   const size_t entries = size_t(count) * k / (size_t(kThreads) * 512);
-  if (entries >= kMaxRowChunk) return kMaxRowChunk;
-  if (entries <= kMinRowChunk) return kMinRowChunk;
-  return static_cast<int>(entries) / kBatch * kBatch;
+  if (entries >= kMaxRowChunk) return max(kMaxRowChunk, least);
+  return max(static_cast<int>(entries) / kBatch * kBatch, least);
 }
 
 constexpr int kNoEntries = INT_MIN;  // exponent of a vector that is all zero
@@ -224,6 +226,109 @@ __global__ void join_shifts(const double* partial, const int32_t* exponent,
   shift[v] = shift_from_ratio(__ddiv_rd(limit, norm2), exponent[v]);
 }
 
+// ---- Check of the scaling ---------------------------------------------------------------
+//
+// Two passes over each matrix, cut into the same chunks as above. The first adds up the
+// scaled entries of A and of B for each l, over all rows or columns. The second weights
+// the entries of each row of A with the sums of B, and the other way round.
+
+// How to weight the entries of the vectors. The shift belongs to the vector if the vectors
+// are rows of A or columns of B, and to the entry if they lie across. Without `weight`,
+// the entries are only added up.
+struct LossTerms {
+  const int32_t* shift;
+  bool shift_of_entry;
+  const Loss* weight;
+};
+
+// Add up the entries first, first + step, ... below `end` of vector v.
+__device__ Loss loss_of_entries(const Vectors& x, const LossTerms& terms, int v, int first,
+                                int end, int step) {
+  Loss sum{0.0, 0.0};
+  const double* vector = x.data + v * x.vector_step;
+  const int shift = terms.shift_of_entry ? 0 : terms.shift[v];
+  for (int l = first; l < end; l += kBatch * step) {
+    double value[kBatch];
+#pragma unroll
+    for (int i = 0; i < kBatch; ++i) {
+      const int at = l + i * step;
+      value[i] = at < end ? vector[at * x.entry_step] : 0.0;
+    }
+#pragma unroll
+    for (int i = 0; i < kBatch; ++i) {
+      const int at = l + i * step;
+      if (at >= end) break;
+      const double y = fabs(times_pow2(value[i], terms.shift_of_entry ? terms.shift[at]
+                                                                      : shift));
+      const double cut = y - trunc(y);  // exact
+      if (terms.weight) {
+        const Loss w = terms.weight[at];
+        sum.size = fma(y, w.size, sum.size);
+        sum.lost = fma(cut, w.size, fma(y, w.lost, sum.lost));
+      } else {
+        sum.size += y;
+        sum.lost += cut;
+      }
+    }
+  }
+  return sum;
+}
+
+// Like reduce_rows and reduce_columns: one thread per chunk of a row, or one block per
+// chunk of a column.
+__global__ void loss_rows(Vectors x, LossTerms terms, int chunk, Loss* partial) {
+  const int v = blockIdx.x * blockDim.x + threadIdx.x;
+  if (v >= x.count) return;
+  const int begin = blockIdx.y * chunk;
+  partial[size_t(blockIdx.y) * x.count + v] =
+      loss_of_entries(x, terms, v, begin, min(x.k, begin + chunk), 1);
+}
+__global__ void loss_columns(Vectors x, LossTerms terms, int chunk, Loss* partial) {
+  __shared__ Loss shared[kThreads];
+  const int v = blockIdx.x, begin = blockIdx.y * chunk;
+  shared[threadIdx.x] = loss_of_entries(x, terms, v, begin + threadIdx.x,
+                                        min(x.k, begin + chunk), kThreads);
+  for (int half = kThreads / 2; half > 0; half /= 2) {
+    __syncthreads();
+    if (threadIdx.x < half) {
+      shared[threadIdx.x].size += shared[threadIdx.x + half].size;
+      shared[threadIdx.x].lost += shared[threadIdx.x + half].lost;
+    }
+  }
+  if (threadIdx.x == 0) partial[size_t(blockIdx.y) * x.count + v] = shared[0];
+}
+
+// Join the chunks of each vector. Store the sums, or find the largest lost / size.
+__global__ void join_loss(const Loss* partial, int count, int chunks, Loss* sums,
+                          double* worst) {
+  const int v = blockIdx.x * blockDim.x + threadIdx.x;
+  Loss total{0.0, 0.0};
+  if (v < count) {
+    for (int c = 0; c < chunks; ++c) {
+      total.size += partial[size_t(c) * count + v].size;
+      total.lost += partial[size_t(c) * count + v].lost;
+    }
+    if (sums) sums[v] = total;
+  }
+  if (!worst || total.size == 0) return;  // without any product there is no error
+  // For numbers >= 0, the order of the bit patterns is the order of the values.
+  atomicMax(reinterpret_cast<unsigned long long*>(worst),
+            static_cast<unsigned long long>(to_bits(total.lost / total.size)));
+}
+
+void launch_loss_pass(const Vectors& x, const LossTerms& terms, Loss* partial, Loss* sums,
+                      double* worst) {
+  const int chunk = chunk_size(x), chunks = num_chunks(x);
+  if (x.vector_step == 1) {
+    const dim3 grid(div_up(x.count, kThreads), chunks);
+    loss_rows<<<grid, kThreads>>>(x, terms, chunk, partial);
+  } else {
+    const dim3 grid(x.count, chunks);
+    loss_columns<<<grid, kThreads>>>(x, terms, chunk, partial);
+  }
+  join_loss<<<div_up(x.count, kThreads), kThreads>>>(partial, x.count, chunks, sums, worst);
+}
+
 // ---- Step 2: residues -----------------------------------------------------------------
 
 struct ResidueConstants {
@@ -383,6 +488,30 @@ void launch_shifts(const Vectors& x, const int32_t* exponent, double norm2_limit
   launch_partial<SquaredNorm>(x, exponent, p);
   join_shifts<<<div_up(x.count, kThreads), kThreads>>>(
       p, exponent, x.count, num_chunks(x), norm2_limit, shift);
+}
+
+size_t loss_workspace(int m, int n, int k) {
+  // Rows have the shortest chunks. The vectors are the rows of A and B in one pass each,
+  // and columns otherwise.
+  const size_t rows_a = size_t(m) * div_up(k, row_chunk(m, k));
+  const size_t rows_b = size_t(k) * div_up(n, row_chunk(k, n));
+  const size_t columns_a = size_t(k) * div_up(m, kColumnChunk);
+  const size_t columns_b = size_t(n) * div_up(k, kColumnChunk);
+  return max(max(rows_a, rows_b), max(columns_a, columns_b)) * sizeof(Loss);
+}
+
+void launch_loss(const double* a, int lda, const double* b, int ldb, int m, int n, int k,
+                 const int32_t* shift_a, const int32_t* shift_b, void* partial, Loss* sums,
+                 double* worst) {
+  auto* p = static_cast<Loss*>(partial);
+  Loss *sums_a = sums, *sums_b = sums + k;
+  cudaMemsetAsync(worst, 0, sizeof(double));
+  // First pass: the vectors are the columns of A and the rows of B, one for each l.
+  launch_loss_pass({a, k, m, lda, 1}, {shift_a, true, nullptr}, p, sums_a, nullptr);
+  launch_loss_pass({b, k, n, 1, ldb}, {shift_b, true, nullptr}, p, sums_b, nullptr);
+  // Second pass: the rows of A and the columns of B.
+  launch_loss_pass(rows_of(a, m, k, lda), {shift_a, false, sums_b}, p, nullptr, worst);
+  launch_loss_pass(columns_of(b, n, k, ldb), {shift_b, false, sums_a}, p, nullptr, worst);
 }
 
 void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& table,

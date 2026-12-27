@@ -11,7 +11,8 @@
 //                    [--moduli 14,16] [--backends cublas,unfused,fused]
 //                    [harness options]
 //   --backends   names of the backends. With "-each" added, for example "fused-each",
-//                every modulus has its own launch. With "@<name>" added at the end, for
+//                every modulus has its own launch. With "-checked", the check for badly
+//                scaled inputs is included, which is off otherwise. With "@<name>" added at the end, for
 //                example "fused@128x128x64-p5-s8", that kernel variant is used for all
 //                shapes instead of the fastest one.
 //   --sizes      square products, m = n = k
@@ -103,6 +104,7 @@ struct Setting {
   std::string name;  // as given on the command line
   ozgemm::Backend backend;
   bool single_launch;
+  bool check_scaling;
   int kernel_variant;
   int num_moduli;
 };
@@ -121,6 +123,7 @@ void run_shape(ozbench::Harness& bench, PhaseFile& phases, cublasHandle_t handle
     ozgemm::Options options;
     options.backend = s.backend;
     options.single_launch = s.single_launch;
+    options.check_scaling = s.check_scaling;
     options.kernel_variant = s.kernel_variant;
     options.num_moduli = s.num_moduli;
     options.profile = profiled;
@@ -180,10 +183,12 @@ std::vector<Setting> parse_settings(const std::string& backends,
     for (auto b : {ozgemm::Backend::kCublas, ozgemm::Backend::kUnfused,
                    ozgemm::Backend::kFused}) {
       const std::string single = ozgemm::backend_name(b);
-      if (backend != single && backend != single + "-each") continue;
+      const bool each = backend == single + "-each";
+      const bool checked = backend == single + "-checked";
+      if (backend != single && !each && !checked) continue;
       known = variant < ozgemm::kNumKernelVariants;
       for (int q : moduli) {
-        settings.push_back({name, b, backend == single, variant, q});
+        settings.push_back({name, b, !each, checked, variant, q});
       }
     }
     if (!known) {

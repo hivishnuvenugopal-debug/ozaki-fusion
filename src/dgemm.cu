@@ -81,6 +81,11 @@ Dgemm::~Dgemm() {
     cudaEventDestroy(scaled_);
   }
   cudaFreeHost(flags_);
+  if (loss_known_) {
+    cudaEventSynchronize(loss_known_);  // the copy may still be running
+    cudaEventDestroy(loss_known_);
+  }
+  cudaFreeHost(loss_);
 }
 
 // Create what every call needs, on the first call. The constructor cannot report errors.
@@ -94,6 +99,12 @@ Status Dgemm::init() {
     flags_ = static_cast<ScalingFlags*>(memory);
   }
   if (!scaled_) OZGEMM_TRY(from(cudaEventCreate(&scaled_)));
+  if (!loss_) {
+    void* memory = nullptr;
+    OZGEMM_TRY(from(cudaMallocHost(&memory, sizeof(double))));
+    loss_ = static_cast<double*>(memory);
+  }
+  if (!loss_known_) OZGEMM_TRY(from(cudaEventCreate(&loss_known_)));
   return Status::kSuccess;
 }
 
@@ -112,8 +123,13 @@ Status Dgemm::reserve(int m, int n, int k, const Options& options) {
   const size_t kept = options.backend == Backend::kFused ? 0
                       : options.keep_products || options.single_launch ? moduli
                                                                        : 1;
-  const size_t partial_a = scaling_workspace(m, k), partial_b = scaling_workspace(n, k);
-  OZGEMM_TRY(partial_.reserve(partial_a > partial_b ? partial_a : partial_b));
+  size_t partial = scaling_workspace(m, k);
+  if (scaling_workspace(n, k) > partial) partial = scaling_workspace(n, k);
+  if (options.check_scaling) {
+    if (loss_workspace(m, n, k) > partial) partial = loss_workspace(m, n, k);
+    OZGEMM_TRY(loss_sums_.reserve(2 * k * sizeof(Loss) + sizeof(double)));
+  }
+  OZGEMM_TRY(partial_.reserve(partial));
   OZGEMM_TRY(shift_a_.reserve(m * sizeof(int32_t)));
   OZGEMM_TRY(shift_b_.reserve(n * sizeof(int32_t)));
   OZGEMM_TRY(res_a_.reserve(moduli * layout_.a_stride));
@@ -133,6 +149,7 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
                   const double* b, int ldb, double beta, double* c, int ldc,
                   const Options& options) {
   used_native_ = false;
+  checked_ = false;
   num_events_ = 0;
   profiled_launches_ = 0;
   const CrtTable* table = find_crt_table(options.num_moduli);
@@ -210,7 +227,20 @@ Status Dgemm::run(int m, int n, int k, double alpha, const double* a, int lda,
     profiled_launches_ = options.single_launch ? 1 : table->num_moduli;
     profiled_fused_ = options.backend == Backend::kFused;
   }
-  return from(cudaGetLastError());
+
+  // Last, because the shifts are final now and nothing waits for the answer.
+  if (options.check_scaling) {
+    Loss* sums = loss_sums_.as<Loss>();
+    double* worst = reinterpret_cast<double*>(sums + 2 * size_t(k));
+    launch_loss(a, lda, b, ldb, m, n, k, shift_a_.as<int32_t>(), shift_b_.as<int32_t>(),
+                partial_.as<void>(), sums, worst);
+    OZGEMM_TRY(from(cudaMemcpyAsync(loss_, worst, sizeof(double),
+                                    cudaMemcpyDeviceToHost)));
+    OZGEMM_TRY(from(cudaEventRecord(loss_known_)));
+  }
+  const Status status = from(cudaGetLastError());
+  checked_ = options.check_scaling && status == Status::kSuccess;
+  return status;
 }
 
 Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& columns,
@@ -275,6 +305,17 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
     launch_reduce(p, r, layout_.product_stride, count, table, q);
     OZGEMM_TRY(mark(options.profile));
   }
+  return Status::kSuccess;
+}
+
+Status Dgemm::scaling_check(ScalingCheck* out) {
+  *out = ScalingCheck{};
+  if (!checked_) return Status::kSuccess;
+  OZGEMM_TRY(from(cudaEventSynchronize(loss_known_)));
+  out->checked = true;
+  out->error = *loss_;
+  // Written so that NaN, which should not occur, would give a warning.
+  out->warning = !(out->error <= ScalingCheck::kLimit);
   return Status::kSuccess;
 }
 

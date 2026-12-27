@@ -188,6 +188,69 @@ class DgemmTest(unittest.TestCase):
         self.assertEqual((got["status"], got["native"]), (SUCCESS, 0))
         np.testing.assert_array_equal(bits(got["c"]), bits(a * b))
 
+    def scaling_check(self, a, b, num_moduli=16, pad=0):
+        """(checked, error, warning) of the library and the error of the reference."""
+        (m, k), n = a.shape, b.shape[1]
+        padded = [np.full((x.shape[0] + pad, x.shape[1]), np.nan, order="F")
+                  for x in (a, b)]
+        for full, x in zip(padded, (a, b)):
+            full[:x.shape[0]] = x
+        c = np.zeros((2, n, m))
+        s, t = np.zeros(m, np.int32), np.zeros(n, np.int32)
+        checked, warning = ctypes.c_int(-1), ctypes.c_int(-1)
+        error = ctypes.c_double(-1)
+        self.assertEqual(lib.oz_scaling_check(
+            m, n, k, num_moduli, pointer(padded[0]), m + pad, pointer(padded[1]), k + pad,
+            pointer(c[0]), pointer(c[1]), pointer(s), pointer(t), ctypes.byref(checked),
+            ctypes.byref(error), ctypes.byref(warning)), SUCCESS)
+        np.testing.assert_array_equal(bits(c[0]), bits(c[1]))  # the check changes nothing
+        want = oz.scaling_loss(a, b, s, t) if checked.value else None
+        return checked.value, error.value, warning.value, want
+
+    def graded(self, m, n, k, spread):
+        """Columns of A times 2^g and rows of B times 2^-g: the product stays the same."""
+        a, b = self.inputs(m, n, k, 0.5)
+        g = self.rng.integers(-spread // 2, spread // 2 + 1, k)
+        return np.ldexp(a, g), np.ldexp(b, -g[:, None])
+
+    def test_scaling_check_matches_reference(self):
+        # Shapes with one and with many chunks in every direction, several numbers of
+        # moduli, and one matrix so small that the shifts need the slower way.
+        for m, n, k in ((1, 1, 1), (3, 700, 5), (700, 3, 300), (40, 30, 9000),
+                        (5000, 20, 33), (20, 9000, 17)):
+            for num_moduli, spread, scale in ((16, 0, 0), (10, 20, 0), (16, 40, -900)):
+                with self.subTest(shape=(m, n, k), N=num_moduli, spread=spread):
+                    a, b = self.graded(m, n, k, spread)
+                    checked, error, _, want = self.scaling_check(
+                        np.ldexp(a, scale), b, num_moduli, pad=3)
+                    self.assertEqual(checked, 1)
+                    np.testing.assert_allclose(error, want, rtol=1e-10)
+
+    def test_scaling_check_warns_only_when_it_should(self):
+        ordinary, bad = self.inputs(200, 150, 1024, 0.5), self.graded(200, 150, 1024, 30)
+        self.assertEqual(self.scaling_check(*ordinary)[2], 0)
+        self.assertEqual(self.scaling_check(*bad)[2], 1)
+        # One bad row or column among good ones must be enough.
+        for part in (0, 1):
+            mixed = [x.copy() for x in ordinary]
+            g = self.rng.integers(-20, 21, 1024)
+            if part == 0:
+                mixed[0][7] = np.ldexp(1.0, g)       # one row of A ...
+                mixed[1] = np.ldexp(mixed[1], -g[:, None])
+            else:
+                mixed[1][:, 7] = np.ldexp(1.0, g)    # ... or one column of B
+                mixed[0] = np.ldexp(mixed[0], -g)
+            self.assertEqual(self.scaling_check(*mixed)[2], 1, part)
+        # Nothing is cut off from integers, however different their sizes are.
+        g = self.rng.integers(0, 20, 1024)
+        a = np.ldexp(self.rng.integers(-9, 10, (200, 1024)) * 1.0, g)
+        b = np.ldexp(self.rng.integers(-9, 10, (1024, 150)) * 1.0, 20 - g[:, None])
+        a[3] = 0
+        self.assertEqual(self.scaling_check(a, b)[:3], (1, 0.0, 0))
+        # Native DGEMM is not affected, so there is nothing to warn about.
+        bad[0][5, 5] = np.nan
+        self.assertEqual(self.scaling_check(*bad)[:3], (0, 0.0, 0))
+
     def test_works_after_a_failure(self):
         for backend in range(3):
             for own_failure in (0, 1):

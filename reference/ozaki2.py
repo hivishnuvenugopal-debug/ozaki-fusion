@@ -292,6 +292,32 @@ def ozaki2_gemm(a, b, num_moduli=16, alpha=1.0, beta=0.0, c=None, shifts=None):
 
 # ---- Independent ground truth and error measures -----------------------------------
 
+def scaling_loss(a, b, s, t):
+    """How much the truncation can cost: bound of the average error of the worst row or
+    column of C, relative to |A| |B|.
+
+    With the scaled entries x of A and y of B, and their cut-off fractions dx and dy,
+        |error of c_ij| <= sum_l dx_il |y_lj| + |x_il| dy_lj.
+    Adding this up over the columns j of C needs only the sums of |y| and dy over j, and
+    not a matrix product. Divided by the same sum of |x| |y|, it bounds the average error
+    of row i, in which every column of C counts with its scaled size. Columns likewise.
+
+    An average can hide a single bad entry. It shows what the scheme handles worst: entries
+    that are small in their row of A but meet large ones in B.
+    """
+    a, b = _check_input(a, b)
+    x = np.abs(np.ldexp(a, np.asarray(s)[:, None]))
+    y = np.abs(np.ldexp(b, np.asarray(t)[None, :]))
+    dx, dy = x - np.trunc(x), y - np.trunc(y)
+
+    def worst(x, dx, y, dy):
+        size = x @ y.sum(axis=1)
+        lost = dx @ y.sum(axis=1) + x @ dy.sum(axis=1)
+        return max((p / q for p, q in zip(lost, size) if q > 0), default=0.0)
+
+    return float(max(worst(x, dx, y, dy), worst(y.T, dy.T, x.T, dx.T)))
+
+
 def exact_product(a, b):
     """The true product A * B as fractions, computed without the scheme."""
     a, b = _check_input(a, b)

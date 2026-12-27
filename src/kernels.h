@@ -46,6 +46,19 @@ void launch_exponents(const Vectors& x, void* partial, int32_t* exponent);
 void launch_shifts(const Vectors& x, const int32_t* exponent, double norm2_limit,
                    void* partial, int32_t* shift);
 
+// What the truncation costs. `size` is a sum of scaled magnitudes, `lost` the part of it
+// that is cut off or meets a part that is cut off in the other matrix.
+struct Loss {
+  double size, lost;
+};
+// Bound of the average error of the worst row or column of C, relative to |A| |B|; see
+// scaling_loss in reference/ozaki2.py. The result goes to *worst, in GPU memory.
+// `partial` needs loss_workspace bytes, and `sums` room for 2 * k values.
+size_t loss_workspace(int m, int n, int k);
+void launch_loss(const double* a, int lda, const double* b, int ldb, int m, int n, int k,
+                 const int32_t* shift_a, const int32_t* shift_b, void* partial, Loss* sums,
+                 double* worst);
+
 // INT8 residues for all moduli. Entry l of vector v goes to out[v * ld + l].
 void launch_residues(const Vectors& x, const int32_t* shift, const CrtTable& table,
                      int8_t* out, int ld, size_t stride);
