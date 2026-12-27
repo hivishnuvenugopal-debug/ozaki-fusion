@@ -12,7 +12,7 @@ fusion is measured on its own.
   below 3% from k = 24576 on and gone at k = 65536.
 - **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384), and 25 to 38% faster than GEMMul8
   on the same GPU (without fusion: 4% slower to 32% faster). Speeds are without the input
-  check, which is on by default and costs 2 to 41%.
+  check, which is on by default and costs 2 to 43%.
 - **Limits:** slower than native DGEMM at n = 1024, with the check also at 2048, and for k up to
   512. **Less accurate** if entries within a row of A or a column of B differ by many orders
   of magnitude. The check finds the worst such inputs, but not all; see
@@ -148,9 +148,9 @@ and column of C, and warns above 1e-15. Tested with 10 new random seeds and 13 t
 
   | n | 1024 | 2048 | 4096 | 8192 | 16384 |
   |---|---|---|---|---|---|
-  | Native DGEMM | 15.3 | 17.8 | 18.7 | 18.8 | 19.0 |
-  | `fused` | 10.5 | 18.9 | 24.9 | 29.8 | 32.2 |
-  | `fused` with the check (default) | 7.5 | 16.1 | 23.2 | 28.6 | 31.7 |
+  | Native DGEMM | 15.2 | 17.8 | 18.6 | 18.8 | 19.0 |
+  | `fused` | 10.5 | 18.9 | 25.1 | 30.0 | 32.2 |
+  | `fused` with the check (default) | 7.4 | 16.0 | 23.3 | 28.7 | 31.6 |
 
 Details: [results/README.md](results/README.md).
 

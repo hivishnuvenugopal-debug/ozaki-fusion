@@ -36,7 +36,7 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30263548 | Accuracy again with the final list of moduli |
 | 30263550 | `bench_dgemm`, 16 moduli, with the final list of moduli |
 | 30263937 | Accuracy with 10 other random seeds and the answer of the check for badly scaled inputs |
-| 30263938 | `bench_dgemm`, `fused` without and with (`-checked`) this check |
+| 30264222 | `bench_dgemm`, `fused` without and with (`-checked`) this check |
 | 30263547, 30263551, 30263549 | Unfused products in panels (`bench_panels`), k = 256, 1024, 4096 |
 
 **The list of moduli changed at the end.** Jobs before 30263547 used one without 241, although
@@ -212,13 +212,13 @@ The cases are not independent: the same matrices are used for all numbers of mod
   all 20 are at 10 bits, the largest spread for which 16 moduli are enough.
 - Nothing is cut off from integers of moderate size, so they never cause a warning.
 
-Time of `fused` with the check, job 30263938:
+Time of `fused` with the check, job 30264222:
 
 | | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
 |---|---|---|---|---|---|---|---|---|
-| Without, ms | 0.204 | 0.910 | 5.51 | 36.9 | 273.0 | 4.00 | 7.12 | 20.3 |
-| With, ms | 0.287 | 1.070 | 5.93 | 38.5 | 277.9 | 4.19 | 7.39 | 21.1 |
-| Extra | 41% | 18% | 7% | 4% | 2% | 5% | 4% | 4% |
+| Without, ms | 0.204 | 0.908 | 5.48 | 36.7 | 272.9 | 4.00 | 7.07 | 20.2 |
+| With, ms | 0.292 | 1.073 | 5.90 | 38.3 | 278.4 | 4.20 | 7.36 | 21.0 |
+| Extra | 43% | 18% | 8% | 5% | 2% | 5% | 4% | 4% |
 
 It reads both matrices twice more, and starts eight small kernels, which is what costs most for
 small matrices. At n = 2048, `fused` is faster than native DGEMM only without the check. All

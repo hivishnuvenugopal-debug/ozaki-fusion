@@ -64,8 +64,8 @@ struct Options {
 
   // Find out whether the inputs are scaled so badly that the result is less accurate than
   // that of native DGEMM; read the answer with scaling_check(). The result C is the same
-  // with and without it. On an A100 it adds 2 to 7% to the time from n = 4096 on, but 18%
-  // at n = 2048 and 41% at n = 1024.
+  // with and without it. On an A100 it adds 2 to 8% to the time from n = 4096 on, but 18%
+  // at n = 2048 and 43% at n = 1024.
   bool check_scaling = true;
 
   // Measure each phase with GPU events; read the result with phase_times().
