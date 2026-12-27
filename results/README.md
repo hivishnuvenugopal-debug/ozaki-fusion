@@ -264,7 +264,7 @@ used before to judge the kernel selection, but not in the fit.
 
 Yes, except where k is not close to a multiple of 32. There it exposed a weakness of the
 library. The parameters were stored and the criteria written down (`docs/TASKS.md`) before
-this check. Errors of the predicted times:
+this check. Errors of the predicted times, relative to the measured ones:
 
 | Held-out data | Jobs | Mean error | Largest | Within 10% |
 |---|---|---|---|---|
@@ -277,7 +277,7 @@ this check. Errors of the predicted times:
 The 14 and 15 moduli were measured at shapes that the fit has seen with 16.
 
 **The target of 10% for every time was missed.** The 15 large errors are the three backends
-at five shapes, k = 900, 1700, 1800, 3500 and 5000. All are 19 to 41% slower than
+at five shapes, k = 900, 1700, 1800, 3500 and 5000. All took 23 to 71% longer than
 predicted, because the products take longer. The library rounded k up to a multiple of 16.
 If the result is not also a multiple of 32, every backend is slow, cuBLAS included. Time of
 the `fused` products at m = n = 2560, job 30262636:

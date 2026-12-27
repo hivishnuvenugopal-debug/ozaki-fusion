@@ -108,18 +108,18 @@ records 36 of them. Totals are always measured without profiling.
 - [x] 5.3 Compare the k* written down on Day 3 with the measured crossover
 - [x] 5.4 Predict B200 and B300 separately, with an uncertainty range
 - [x] 5.5 Compare with published B200 results only after the prediction is written down
-- [ ] 5.6 README: main plot, method, results, limits, earlier work, how to reproduce
-- [ ] 5.7 Review comments in every source file; clean build from a fresh clone
+- [x] 5.6 README: main plot, method, results, limits, earlier work, how to reproduce
+- [x] 5.7 Review comments in every source file; clean build from a fresh clone
 - [ ] 5.8 Resume bullets using measured numbers only
 - [ ] 5.9 Optional: run the `cublas` backend on a rented B200
 
 | Success measure | Target | Result |
 |---|---|---|
 | Fused or unfused: model picks the measured winner | At least 90% of non-tied shapes | Met: 45 of 45. Easy, because `fused` always wins. Against native DGEMM: 53 of 59 |
-| Model error on held-out A100 sizes | Within 10% | Missed at five values of k where the library was slow, by up to 41%, and once by 10.4% at a small shape. All other times within 10%. With the library fixed, all 84 times of the same shapes are within 8% |
+| Model error on held-out A100 sizes | Within 10% | Missed at five values of k where the library was slow, by up to 41% of the measured time, and once by 10.4% at a small shape. All other times within 10%. With the library fixed, all 84 times of the same shapes are within 8% |
 | B200 prediction vs GEMMul8's published 125 TFLOPS (n = 16384, N = 16) | Within 25% | Met: 137 predicted, 10% above. The paper now reports 137. Two errors cancel there, and small sizes are up to 5 times too fast |
-| Fresh clone on Levante | Builds and passes tests using only the README | |
-| README | Main result and its limits visible without scrolling | |
+| Fresh clone on Levante | Builds and passes tests using only the README | Met: builds without warnings in 3 minutes, 7 of 7 tests pass (job 30263192). Before, jobs refused to start in a plain clone |
+| README | Main result and its limits visible without scrolling | Met: they end 828 pixels down in a window of 950, at the text width of GitHub. On the front page GitHub puts the list of files above |
 
 Fixed before the check of 5.2 was run:
 

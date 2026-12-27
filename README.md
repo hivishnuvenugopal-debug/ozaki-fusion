@@ -123,7 +123,7 @@ Details: [results/README.md](results/README.md).
 work, fitted to part of the A100 data.
 
 - **On shapes it had not seen,** the first check missed the target of 10%: at five of 21 shapes
-  all emulated times were 19 to 41% longer than predicted. This exposed a slowdown in the
+  all emulated times were 23 to 71% longer than predicted. This exposed a slowdown in the
   library for k that are not close to a multiple of 32. With that fixed, all 84 times are
   within 8%, with the same parameters.
 - **Winner:** before the fix, the model picked the faster of an emulation and native DGEMM in
