@@ -121,6 +121,18 @@ records 36 of them. Totals are always measured without profiling.
 | Fresh clone on Levante | Builds and passes tests using only the README |
 | README | Main result and its limits visible without scrolling |
 
+Fixed before the check of 5.2 was run:
+
+- "Within 10%" means every held-out time, not the average.
+- Two times are tied if they are measured within 3% of each other.
+- Held-out data: the products of jobs 30253162 and 30253383 (24 shapes), and a new
+  benchmark of the whole DGEMM on 21 shapes that were never measured before. Its squares
+  are n = 1280, 1536, 1700, 2560, 3000, 5000, 6144, 7000, 10240 and 12288, and it sweeps k
+  at m = n = 2560 and 10240. Some sizes do not fit the tiles of the kernels.
+- `fused` was faster than `unfused` at every shape so far, so picking that winner is easy.
+  The choice between each emulation and native DGEMM is harder and is reported too, with
+  the score of always giving the same answer.
+
 ## Every day
 
 - [ ] All tests pass before the day's last commit

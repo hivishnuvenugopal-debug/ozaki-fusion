@@ -2,6 +2,8 @@
 """Performance model of the emulated DGEMM, fitted to measured times.
 
 Usage: perf_model.py fit PARAMETERS_JSON --products VARIANTS_CSV... --steps JOB_DIR
+       perf_model.py check PARAMETERS_JSON [--products VARIANTS_CSV...]
+                           [--dgemm JOB_DIR...]
        perf_model.py show PARAMETERS_JSON
 
 VARIANTS_CSV is written by bench_variants: products of all moduli, fused and unfused.
@@ -44,6 +46,15 @@ All times are linear in the parameters. The fit minimises the squares of the rel
 errors, because the times span four orders of magnitude and small ones matter as much
 as large ones.
 
+"check" compares the stored parameters with other measurements and changes nothing. It
+refuses jobs that were used in the fit. It reports
+
+  - the relative error of every time,
+  - how much of the time fusion saves, predicted and measured,
+  - whether the model picks the faster one of two ways to compute the same thing. If the
+    measured times are within 3% of each other, it is a tie, which counts for nothing:
+    two runs or two GPUs can differ by about that much.
+
 Not in the model: m != n, inputs that need a second scaling pass, and k above 16384,
 where all backends get slower for an unknown reason.
 """
@@ -62,6 +73,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import tune_kernels  # noqa: E402  (needs the path set above)
 
 SMS = 108  # processors of an A100
+TIE = 0.03  # measured times closer than this have no winner
 BACKENDS = ("cublas", "unfused", "fused")
 
 with open(ROOT / "tools" / "tuned_kernels.csv", newline="") as _f:
@@ -219,17 +231,32 @@ def left_out_errors(samples):
     return errors
 
 
-def read_totals(job):
-    """{(backend, n, k): (terms, seconds)} of whole emulated DGEMMs."""
+def read_totals(job, moduli=None):
+    """{(backend, n, k): (terms, seconds)} of whole DGEMMs, emulated and native.
+
+    A job can contain several numbers of moduli. One must then be chosen.
+    """
     samples = {}
     with open(Path(job) / "dgemm.csv", newline="") as f:
         for r in csv.DictReader(f):
             backend = r["variant"].replace("oz2-", "")
-            if backend in BACKENDS:
-                n, k, moduli = int(r["n"]), int(r["k"]), int(r["num_moduli"])
-                samples[backend, n, k] = (dgemm(backend, n, k, moduli),
-                                          float(r["median_s"]))
+            n, k, used = int(r["n"]), int(r["k"]), int(r["num_moduli"])
+            if backend == "native":
+                terms = native(n, k)
+            elif backend in BACKENDS and moduli in (None, used):
+                terms = dgemm(backend, n, k, used)
+            else:
+                continue
+            if (backend, n, k) in samples:
+                raise ValueError(f"{job}: {backend} n={n} k={k} occurs more than once")
+            samples[backend, n, k] = terms, float(r["median_s"])
     return samples
+
+
+def moduli_in(job):
+    """The numbers of moduli that a job has measured."""
+    with open(Path(job) / "dgemm.csv", newline="") as f:
+        return sorted({int(r["num_moduli"]) for r in csv.DictReader(f)} - {0})
 
 
 def errors_of(parameters, samples):
@@ -244,6 +271,87 @@ def describe(errors):
     return (f"mean {sum(size) / len(size):5.1%}, largest {errors[key]:+6.1%} at "
             f"{key[0]} n={key[1]} k={key[2]}, {sum(e <= 0.1 for e in size)} of "
             f"{len(size)} within 10%")
+
+
+def picks(parameters, samples, first, second):
+    """Does the model pick the faster of two backends? {(n, k): True, False or None}
+
+    None is a tie: the measured times differ by less than TIE of the shorter one.
+    """
+    result = {}
+    for (backend, n, k), (terms, time) in samples.items():
+        if backend != first or (second, n, k) not in samples:
+            continue
+        other_terms, other_time = samples[second, n, k]
+        if max(time, other_time) < (1 + TIE) * min(time, other_time):
+            result[n, k] = None
+        else:
+            predicted = seconds(parameters, terms) < seconds(parameters, other_terms)
+            result[n, k] = predicted == (time < other_time)
+    return result
+
+
+def report_samples(parameters, title, samples, pairs):
+    """Print the check of one group of measurements."""
+    errors = errors_of(parameters, samples)
+    print(f"\n{title}")
+    for backend in dict.fromkeys(key[0] for key in samples):
+        print(f"  {backend:<8} "
+              + describe({key: e for key, e in errors.items() if key[0] == backend}))
+    for first, second in pairs:
+        outcome = picks(parameters, samples, first, second)
+        clear = [x for x in outcome.values() if x is not None]
+        # How often the pick would be right without a model, always naming the same one.
+        wins = sum(samples[first, n, k][1] < samples[second, n, k][1]
+                   for (n, k), x in outcome.items() if x is not None)
+        print(f"  {first} or {second}: right for {sum(clear)} of {len(clear)}, "
+              f"{len(outcome) - len(clear)} ties; "
+              f"always the same answer: {max(wins, len(clear) - wins)}")
+        wrong = [f"n={n} k={k}" for (n, k), x in outcome.items() if x is False]
+        if wrong:
+            print("    wrong at " + ", ".join(wrong))
+    # Every time, and what fusion saves of the unfused time.
+    names = list(dict.fromkeys(key[0] for key in samples))
+    print("\n  | n | k | " + " | ".join(names) + " | saved by fusion |")
+    print("  |---|---|" + "---|" * len(names) + "---|")
+    for n, k in sorted({key[1:] for key in samples}):
+        cells = [f"{samples[b, n, k][1] * 1e3:.3f} ms ({errors[b, n, k]:+.1%})"
+                 if (b, n, k) in samples else "" for b in names]
+        measured, predicted = (
+            1 - f / u for f, u in zip(
+                (samples["fused", n, k][1],
+                 seconds(parameters, samples["fused", n, k][0])),
+                (samples["unfused", n, k][1],
+                 seconds(parameters, samples["unfused", n, k][0]))))
+        print(f"  | {n} | {k} | " + " | ".join(cells)
+              + f" | {measured:.1%} (predicted {predicted:.1%}) |")
+
+
+def run_check(arguments):
+    with open(arguments.parameters) as f:
+        stored = json.load(f)
+    jobs = [Path(p).resolve().parent.name for p in arguments.products]
+    jobs += [Path(p).resolve().name for p in arguments.dgemm]
+    seen = sorted(set(jobs) & set(stored["fitted_to_jobs"]))
+    if seen or not jobs:
+        sys.exit(f"used in the fit: {seen}" if seen else "nothing to check")
+    print("Error of the prediction: positive if it is too slow")
+    if arguments.products:
+        report_samples(stored["parameters"], "Products",
+                       read_products(arguments.products), [("fused", "unfused")])
+    # Several jobs with the same number of moduli are judged together.
+    groups = {}
+    for job in arguments.dgemm:
+        for moduli in moduli_in(job):
+            samples = groups.setdefault(moduli, {})
+            new = read_totals(job, moduli)
+            if set(new) & set(samples):
+                sys.exit(f"{job}: a shape is also in another job")
+            samples.update(new)
+    for moduli, samples in sorted(groups.items()):
+        report_samples(stored["parameters"], f"Whole DGEMM, {moduli} moduli", samples,
+                       [("fused", "unfused"), ("fused", "native"),
+                        ("unfused", "native"), ("cublas", "native")])
 
 
 def run_fit(arguments):
@@ -265,7 +373,10 @@ def run_fit(arguments):
                       f"{measured * 1e3:9.4f} ms {errors[key]:+6.1%}")
     # The whole DGEMM was timed without the events between the steps, and nothing was
     # fitted to it. This tests whether its time really is the sum of the steps.
-    totals = errors_of(parameters, read_totals(arguments.steps))
+    # Native DGEMM is left out, because it was fitted.
+    totals = errors_of(parameters, {key: sample for key, sample
+                                    in read_totals(arguments.steps).items()
+                                    if key[0] != "native"})
     print(f"whole DGEMM\n  sum of the steps: {describe(totals)}")
     if arguments.verbose:
         for key, error in totals.items():
@@ -315,11 +426,17 @@ def main():
     f.add_argument("--products", nargs="+", required=True)
     f.add_argument("--steps", required=True)
     f.add_argument("--verbose", action="store_true", help="show every sample")
+    c = commands.add_parser("check", help="compare with measurements not in the fit")
+    c.add_argument("parameters")
+    c.add_argument("--products", nargs="+", default=[])
+    c.add_argument("--dgemm", nargs="+", default=[])
     s = commands.add_parser("show", help="print stored parameters")
     s.add_argument("parameters")
     arguments = parser.parse_args()
     if arguments.command == "fit":
         run_fit(arguments)
+    elif arguments.command == "check":
+        run_check(arguments)
     else:
         with open(arguments.parameters) as file:
             show(json.load(file)["parameters"])

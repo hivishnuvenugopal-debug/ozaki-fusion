@@ -1,5 +1,6 @@
 """Tests of scripts/perf_model.py with made-up times."""
 
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -75,6 +76,28 @@ class PerfModelTest(unittest.TestCase):
         unfused = model.dgemm("unfused", 4096, 1024, 16)
         self.assertEqual(set(unfused) - set(fused), {"product_int32", "reduction_entry"})
         self.assertEqual(fused, {name: unfused[name] for name in fused})
+
+    def test_picks_the_faster_backend(self):
+        # The model is right about the sign at the first shape and wrong at the second.
+        # At the third the measured times are too close to have a winner.
+        samples = {}
+        for n, fused, unfused in ((1024, 1.0, 2.0), (2048, 2.0, 1.0), (4096, 1.0, 1.02)):
+            for backend, time in (("fused", fused), ("unfused", unfused)):
+                samples[backend, n, 512] = (model.reduced_products(backend, n, 512, 16),
+                                            time)
+        expected = {(1024, 512): True, (2048, 512): False, (4096, 512): None}
+        self.assertEqual(model.picks(TRUTH, samples, "fused", "unfused"), expected)
+        self.assertEqual(model.picks(TRUTH, samples, "unfused", "fused"), expected)
+
+    def test_check_refuses_jobs_of_the_fit(self):
+        # A check on data that the model has seen would prove nothing.
+        root = Path(model.__file__).resolve().parent.parent
+        result = subprocess.run(
+            [sys.executable, model.__file__, "check", root / "tools/a100_model.json",
+             "--dgemm", root / "results/30253384"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"used in the fit", result.stderr)
 
     def test_step_amounts(self):
         # 2 x 3 x 5 entries of A and B, 8 bytes read and 16 written for each.
