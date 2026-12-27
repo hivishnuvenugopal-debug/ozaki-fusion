@@ -1,0 +1,18 @@
+panels     fused          m=8192   n=8192   k=1024   N=16      432.7 TOPS       5.0817 ms  spread  0.1%  reps 99   1410 MHz  throttle: none
+panels     unfused        m=8192   n=8192   k=1024   N=16      252.8 TOPS       8.6973 ms  spread  0.1%  reps 99   1410 MHz  throttle: none
+panels     unfused-q1-n256 m=8192   n=8192   k=1024   N=16      156.5 TOPS      14.0525 ms  spread  0.2%  reps 99   1395 MHz  throttle: power
+panels     unfused-q2-n256 m=8192   n=8192   k=1024   N=16      185.2 TOPS      11.8761 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q4-n256 m=8192   n=8192   k=1024   N=16      186.2 TOPS      11.8105 ms  spread  0.2%  reps 99   1395 MHz  throttle: power
+panels     unfused-q1-n512 m=8192   n=8192   k=1024   N=16        198 TOPS      11.1037 ms  spread  0.2%  reps 99   1395 MHz  throttle: power
+panels     unfused-q2-n512 m=8192   n=8192   k=1024   N=16      201.9 TOPS      10.8898 ms  spread  0.2%  reps 99   1395 MHz  throttle: power
+panels     unfused-q4-n512 m=8192   n=8192   k=1024   N=16      216.8 TOPS      10.1445 ms  spread  0.2%  reps 99   1395 MHz  throttle: power
+panels     unfused-q1-n1024 m=8192   n=8192   k=1024   N=16      211.9 TOPS      10.3760 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q2-n1024 m=8192   n=8192   k=1024   N=16      218.9 TOPS      10.0442 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q4-n1024 m=8192   n=8192   k=1024   N=16      236.1 TOPS       9.3157 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q1-n2048 m=8192   n=8192   k=1024   N=16      225.2 TOPS       9.7631 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q2-n2048 m=8192   n=8192   k=1024   N=16      238.6 TOPS       9.2177 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q4-n2048 m=8192   n=8192   k=1024   N=16      247.3 TOPS       8.8936 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q1-n4096 m=8192   n=8192   k=1024   N=16      237.2 TOPS       9.2706 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q2-n4096 m=8192   n=8192   k=1024   N=16      245.4 TOPS       8.9605 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+panels     unfused-q1-n8192 m=8192   n=8192   k=1024   N=16      243.1 TOPS       9.0464 ms  spread  0.1%  reps 99   1395 MHz  throttle: power
+  best panels: unfused-q4-n2048, +2.3% time against unfused

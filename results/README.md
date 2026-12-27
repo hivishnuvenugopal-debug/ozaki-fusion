@@ -31,8 +31,16 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30262636 | `bench_dgemm` at m = n = 2560 with neighbouring values of k, to find out why some of them are slow |
 | 30262697, 30262698 | The 21 shapes of 30262589 and 30262590 again, after k is rounded up to a multiple of 64 |
 | 30262891 | `bench_dgemm` at m = n = 8192 with k up to 65536, to look for the crossover predicted on Day 3 |
-| 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds |
+| 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds, with the old list of moduli (see below) |
 | 30253709 | `bench_compare` again with the tuned kernels |
+| 30263548 | Accuracy again with the final list of moduli |
+| 30263550 | `bench_dgemm`, 16 moduli, with the final list of moduli |
+| 30263547, 30263551, 30263549 | Unfused products in panels (`bench_panels`), k = 256, 1024, 4096 |
+
+**The list of moduli changed at the end.** Jobs before 30263547 used one without 241, although
+it is coprime to all others. The final list has 241 and drops 167, which gives 0.3 bits more
+for 16 moduli. The amount of work is the same: all times of job 30263550 are within 1% of
+those of 30253384, so the earlier timings are still valid. The accuracy was measured again.
 
 ## How does this library compare with GEMMul8 and fp64-emu?
 
@@ -66,6 +74,15 @@ m = n; 16 moduli unless stated otherwise:
 
   GEMMul8 was faster at n = 1024 in the first two, and at n = 2048 in the first. The
   changes are described below.
+- **Fusion is only part of the lead.** Rate relative to GEMMul8, 16 moduli each:
+
+  | Backend | n = 1024 | 2048 | 4096 | 8192 | 16384 |
+  |---|---|---|---|---|---|
+  | `fused` | +25% | +30% | +27% | +31% | +38% |
+  | `unfused` | -4% | +4% | +10% | +19% | +32% |
+  | `cublas` | -9% | -3% | -3% | +1% | +2% |
+
+  For large matrices, most of it is the CUTLASS multiply loop.
 - **Accuracy.** With 16 moduli, all three libraries have the same error in every
   shape, and so do this library and GEMMul8 with 14 or 15. fp64-emu with 15 has a
   larger error at n = 16384 (1.1e-17 against 3.0e-18). Largest error of 256 sampled entries, relative to |A| |B|, over all
@@ -104,7 +121,7 @@ at a disadvantage.
 ## When is the emulation as accurate as native DGEMM?
 
 It depends on how widely the exponents of the entries are spread, and on what the error
-is compared with. Job 30253708: m = n = 1024, all entries checked against a reference in
+is compared with. Job 30263548: m = n = 1024, all entries checked against a reference in
 twice the working precision, 10 random seeds. A number of moduli is sufficient if its
 largest error is not larger than the largest error of native DGEMM.
 
@@ -113,9 +130,9 @@ moduli for k = 1024 / 4096 / 16384:
 
 | Error relative to | phi = 0 | 0.5 | 1 | 1.5 | 2 | 2.5 | 3 | 3.5 | 4 |
 |---|---|---|---|---|---|---|---|---|---|
-| exact entry | 15 / 15 / 14 | 15 / 16 / 15 | 15 / 15 / 14 | 15 / 15 / 15 | 16 / 16 / 16 | 16 / 17 / 16 | 16 / 16 / 16 | 18 / 17 / 17 | 20 / 18 / 17 |
+| exact entry | 15 / 15 / 14 | 15 / 16 / 15 | 15 / 15 / 14 | 15 / 15 / 15 | 15 / 16 / 16 | 16 / 17 / 16 | 16 / 16 / 16 | 18 / 17 / 17 | 20 / 18 / 17 |
 | abs(A) abs(B) | 14 / 14 / 15 | 14 / 14 / 15 | 14 / 14 / 14 | 16 / 15 / 15 | 17 / 16 / 16 | 18 / 17 / 17 | 19 / 18 / 18 | 20 / 20 / 19 | none / none / 20 |
-| norm of the row of A times norm of the column of B | 14 / 14 / 15 | 14 / 14 / 15 | 14 / 14 / 14 | 14 / 14 / 13 | 14 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 |
+| norm of the row of A times norm of the column of B | 14 / 14 / 15 | 14 / 14 / 15 | 14 / 14 / 14 | 14 / 14 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 | 13 / 13 / 13 |
 
 - **Measured by norms, 15 moduli are enough** for all these inputs. This is what the scheme
   promises: it scales each row of A and column of B by its norm.
@@ -135,11 +152,11 @@ Largest error relative to abs(A) abs(B), k = 16384:
 | phi | Native | 14 moduli | 15 | 16 | 17 | 18 | 20 |
 |---|---|---|---|---|---|---|---|
 | 0 | 3.2e-16 | 3.4e-16 | 3.5e-18 | 3.5e-18 | 3.5e-18 | 3.5e-18 | 3.5e-18 |
-| 0.5 | 4.7e-16 | 6.6e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
+| 0.5 | 4.7e-16 | 6.5e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
 | 1 | 3.0e-15 | 1.2e-15 | 6.9e-17 | 2.2e-17 | 2.2e-17 | 2.2e-17 | 2.2e-17 |
-| 2 | 1.5e-14 | 5.1e-13 | 4.1e-14 | 3.3e-15 | 2.4e-16 | 1.1e-16 | 1.1e-16 |
-| 3 | 1.9e-14 | 5.4e-10 | 2.8e-11 | 2.5e-12 | 1.2e-13 | 5.8e-15 | 1.1e-16 |
-| 4 | 2.1e-14 | 2.2e-07 | 9.0e-09 | 4.9e-10 | 4.5e-11 | 3.5e-12 | 2.0e-14 |
+| 2 | 1.5e-14 | 5.1e-13 | 4.1e-14 | 2.4e-15 | 2.4e-16 | 1.1e-16 | 1.1e-16 |
+| 3 | 1.9e-14 | 3.8e-10 | 2.8e-11 | 1.7e-12 | 1.2e-13 | 5.8e-15 | 1.1e-16 |
+| 4 | 2.1e-14 | 2.2e-07 | 9.0e-09 | 4.0e-10 | 4.5e-11 | 3.5e-12 | 2.0e-14 |
 
 **An input for which the emulation fails.** Entries as for phi = 0.5, but column l of A
 is multiplied by 2^g and row l of B by 2^-g, with random g spread over the given number
@@ -148,19 +165,19 @@ to abs(A) abs(B), k = 16384:
 
 | Spread in bits | Native | 14 moduli | 15 | 16 | 17 | 18 | 20 |
 |---|---|---|---|---|---|---|---|
-| 0 | 4.7e-16 | 6.6e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
-| 10 | 4.7e-16 | 5.0e-14 | 3.2e-15 | 3.8e-16 | 2.4e-17 | 5.7e-18 | 5.5e-18 |
-| 20 | 4.7e-16 | 3.8e-11 | 2.3e-12 | 1.5e-13 | 9.4e-15 | 1.1e-15 | 7.4e-18 |
-| 30 | 4.7e-16 | 2.3e-08 | 2.0e-09 | 1.2e-10 | 7.6e-12 | 5.4e-13 | 3.8e-15 |
-| 40 | 4.7e-16 | 1.7e-05 | 1.3e-06 | 1.1e-07 | 6.7e-09 | 4.2e-10 | 3.6e-12 |
+| 0 | 4.7e-16 | 6.5e-16 | 3.5e-17 | 5.7e-18 | 5.5e-18 | 5.5e-18 | 5.5e-18 |
+| 10 | 4.7e-16 | 5.0e-14 | 3.2e-15 | 1.9e-16 | 2.4e-17 | 5.7e-18 | 5.5e-18 |
+| 20 | 4.7e-16 | 3.7e-11 | 2.3e-12 | 1.5e-13 | 9.4e-15 | 6.6e-16 | 7.4e-18 |
+| 30 | 4.7e-16 | 1.5e-08 | 1.8e-09 | 1.2e-10 | 7.6e-12 | 5.2e-13 | 3.8e-15 |
+| 40 | 4.7e-16 | 1.4e-05 | 1.0e-06 | 9.6e-08 | 6.7e-09 | 4.2e-10 | 2.9e-12 |
 
 Each modulus adds about 4 bits, and each bit of spread costs almost one. 16 moduli are
 enough for 10 bits, 19 for 20 bits, and for 30 bits or more no available number is.
 Relative to the exact entry it is one modulus more. With 40 bits and 16 moduli, the error
-of the worst entry is 43 times the entry itself. Such inputs would have to be rescaled
+of the worst entry is 24 times the entry itself. Such inputs would have to be rescaled
 before the call. The library does not detect them.
 
-All numbers: `python3 scripts/summarize_accuracy.py results/30253708/accuracy_sweep.csv`.
+All numbers: `python3 scripts/summarize_accuracy.py results/30263548/accuracy_sweep.csv`.
 
 ## How much faster are the steps around the products?
 
@@ -232,6 +249,25 @@ m = n = 8192, 16 moduli, job 30253384:
   the products grows with k. So the share that it saves falls as k grows.
 - `fused` overtakes native DGEMM between k = 512 and 1024.
 
+## Would smaller panels help without fusion?
+
+No. `unfused` computes the products of all moduli, 4 GB of INT32 at m = n = 8192, and then
+reduces them, so they go through GPU memory. `bench_panels` computes some columns for some
+moduli at a time and reduces them at once, while they may still be in the L2 cache of 40 MB.
+Time from INT8 to UINT8 residues relative to `unfused`, m = n = 8192, 16 moduli:
+
+| INT32 per panel | k = 256 | k = 1024 | k = 4096 |
+|---|---|---|---|
+| 16 MB (512 columns, 1 modulus) | +16% | +28% | +28% |
+| 32 MB (1024 columns, 1 modulus) | +21% | +19% | +11% |
+| 256 MB (2048 columns, 4 moduli) | +2.2% | +2.3% | +1.7% |
+| Best of 15 panel shapes | +2.0% | +2.3% | +1.7% |
+| `fused`, for comparison | -62% | -42% | -17% |
+
+All panel shapes are slower, and those that fit the cache clearly. Panels need more
+launches, each of which waits for the previous one, and that costs more than the cache can
+save. Not tried: several launches at the same time in different streams.
+
 ## What does the time consist of?
 
 `scripts/perf_model.py` describes the time of each step by a fixed cost and a cost for
@@ -256,8 +292,10 @@ used before to judge the kernel selection, but not in the fit.
   other shapes.
 - Mean errors on the fitted data are 0.5 to 4.3% for the steps. The largest are in short
   steps: 18% for the reduction at n = 1024 and 15% for the scaling at k = 256.
-- Small outputs are slow partly because blocks do not fill the GPU evenly. At n = 512, 256
-  blocks need three rounds on 108 processors, so 21% of the places stay empty.
+- For small outputs, the model rounds the number of blocks up to a multiple of 108, the number
+  of processors. This describes the data better (mean error of the fitted products 2.2%
+  instead of 3.5%), but it is not how the blocks run: about two fit on a processor at once.
+  On the shapes kept for checking it makes no difference.
 - The slowdown of cuBLAS with k is described, not explained.
 
 ## Does the model predict other shapes?
@@ -305,7 +343,9 @@ Which way of computing is faster (ties are times within 3%):
 - `fused` also beats `unfused` in the products of all 24 other shapes. So the target of 90%
   is met, but it needs no model. The choice against native does: the model is right in 53
   of 59 cases, against 41 without it.
-- All six wrong picks are at the slow values of k.
+- All six wrong picks are at the slow values of k. They are only three shapes, because the
+  three contests share the same shapes and native times. 17 of 20 for `fused` is therefore
+  the fairest single number.
 - What fusion saves is predicted within 4 percentage points at every shape, the slow ones
   included.
 
@@ -379,6 +419,12 @@ Memory traffic in bytes per output element, m = n = 8192, k = 1024 (job 30250954
 | Reduction, needed by both | 4.00 | 0.91 | 4.00 | 1.00 | 0 |
 | `fused` GEMM | 0.34 | 0.79 | 16.00 | 1.00 | 0 |
 
+For products and reduction together, fusion lowers the DRAM traffic from 9.8 to 1.1 bytes for
+each entry and modulus. This is the best case: at k = 8192 it is 20.2 to 12.2 bytes, because
+reading the inputs takes a larger share. A small part of the saving, 0.8 bytes at k = 1024,
+is that the fused kernel also reads less. The likely reason is that INT32 results no longer
+push the inputs out of the cache.
+
 DRAM writes are slightly below L2 writes because some data is still in the cache when
 a kernel ends. The Tensor Cores are busy 92% of the time in the fused kernel at
 k = 8192, 91% in the unfused one and 71% in cuBLAS.
@@ -402,7 +448,8 @@ limit. Rates in TOPS, job 30250563, m = n:
   limit. Measured without them (job 30233409) it reached 431 TOPS at n = 8192
   and 422 at n = 16384, still below the CUTLASS kernels.
 - Asking cuBLAS for the transposed product does not change its speed. Why cuBLAS
-  is slower here is not known.
+  is slower here is not known. One clue: it reads 1.5 times as much from the L2 cache as
+  the 128x128 CUTLASS kernel (table above), as a kernel with smaller tiles would.
 - More cuBLAS workspace does not help. With the default, 32 MiB and 256 MiB it
   reaches 419.7 TOPS each at n = 8192, against 520 for 128x128x64 (job 30252010).
 - CUTLASS computes the output step in `float` by default. That is exact only up

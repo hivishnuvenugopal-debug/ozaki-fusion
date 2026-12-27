@@ -34,8 +34,9 @@ tile of the output:
 
 c1 is the multiply loop, which is the same code in both. c0 is the cost of an output
 entry besides that loop, and c2 what writing INT32 instead of UINT8 adds to it. E is
-the number of output entries, rounded up to full rounds: if 256 blocks run on 108
-processors (SMs), the third round is only partly filled but takes as long as the others.
+the number of output entries, after the number of blocks is rounded up to a multiple of 108,
+the number of processors (SMs). This fits small outputs better, but only describes them: in
+fact about two blocks run on an SM at once.
 
 The products of cuBLAS get slower per operation as k grows. The reason is not known,
 so the last term only describes the measurement:
@@ -86,7 +87,7 @@ def selected_variant(n, k):
 
 
 def rounded_entries(n, k, moduli, sms=SMS):
-    """Output entries of all products, rounded up to full rounds of blocks."""
+    """Output entries of all products, with the blocks rounded up to a multiple of `sms`."""
     tile_m, tile_n = (int(x) for x in selected_variant(n, k).split("x")[:2])
     blocks = moduli * ceil(n / tile_m) * ceil(n / tile_n)
     return ceil(blocks / sms) * sms * tile_m * tile_n

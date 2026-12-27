@@ -25,7 +25,7 @@ from matplotlib.ticker import FixedLocator, NullLocator  # noqa: E402
 import summarize_accuracy  # noqa: E402  (in the same directory)
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = {"dgemm": "30253384", "compare": "30253709", "accuracy": "30253708"}
+RUNS = {"dgemm": "30253384", "compare": "30253709", "accuracy": "30263548"}
 MODULI = 16  # of the emulated DGEMM, where a figure does not vary it
 
 # Colours that readers with common forms of colour blindness can tell apart. A

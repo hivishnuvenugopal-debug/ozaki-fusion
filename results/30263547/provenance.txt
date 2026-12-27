@@ -1,0 +1,11 @@
+command         ./build/bench_panels --k-values 256
+date            2026-12-27T08:56:40+01:00
+job             30263547 on l50015
+source          4798ec9ab0c762fe285f895178eb30850a5a8137
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-a1b04e83-ce36-1d4c-8d53-edbef9d2fed0, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 68.62 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-a1b04e83-ce36-1d4c-8d53-edbef9d2fed0, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 48, 98.00 W, 500.00 W, 0x0000000000000000

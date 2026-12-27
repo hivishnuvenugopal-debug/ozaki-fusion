@@ -1,0 +1,11 @@
+command         ./build/bench_accuracy
+date            2026-12-27T08:56:40+01:00
+job             30263548 on l50030
+source          4798ec9ab0c762fe285f895178eb30850a5a8137
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-a0aa85cb-5a69-2300-b56a-f6eba12602ec, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 43, 70.08 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-a0aa85cb-5a69-2300-b56a-f6eba12602ec, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 51, 105.49 W, 500.00 W, 0x0000000000000000

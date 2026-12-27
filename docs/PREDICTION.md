@@ -106,7 +106,7 @@ These gaps are the input for the full model on Day 5.
 
 The library has changed since: all moduli run in one launch, and the kernel is chosen by
 shape. Total time of a DGEMM with 16 moduli at m = n = 8192, job 30262891 (30253384 for
-k = 256 to 8192). Below 3% counts as a tie.
+k = 256 to 8192). The two backends took turns on the same GPU, 10 times each.
 
 | k | unfused, ms | fused, ms | Saved by fusion | Products alone: fused against unfused |
 |---|---|---|---|---|
@@ -115,16 +115,17 @@ k = 256 to 8192). Below 3% counts as a tie.
 | 4096 | 23.87 | 20.40 | 15% | -1.5% |
 | 8192 | 41.05 | 37.18 | 9.4% | -2.1% |
 | 16384 | 74.39 | 70.93 | 4.7% | -0.5% |
-| 24576 | 108.58 | 105.42 | 2.9%, tie | +0.5% |
-| 32768 | 143.38 | 139.61 | 2.6%, tie | +0.9% |
-| 49152 | 210.92 | 209.07 | 0.9%, tie | +1.0% |
+| 24576 | 108.58 | 105.42 | 2.9% | +0.5% |
+| 32768 | 143.38 | 139.61 | 2.6% | +0.9% |
+| 49152 | 210.92 | 209.07 | 0.9% | +1.0% |
 | 65536 | 343.34 | 345.19 | -0.5%, tie | +2.0% |
 
-- **There is no crossover that matters.** Fusion saves less and less as k grows, and from
-  about k = 24576 the two are tied. `unfused` is never ahead by more than 0.5%.
+- **There is no crossover that matters.** Fusion saves less and less as k grows: below 3%
+  from k = 24576 on. Up to k = 49152 the slowest run of `fused` is still faster than the
+  fastest of `unfused`. At 65536 the ranges overlap, which is a tie.
 - **The sign changes between 49152 and 65536, where k* = 50,000 was predicted. This does
-  not confirm the model.** Both points are ties, and the prediction called the number
-  fragile. "Beyond k = 16384 a tie is the honest expectation" was the useful part of it.
+  not confirm the model.** The difference at 65536 is a tie, and the prediction called
+  the number fragile.
 - The premise of a slightly slower fused loop holds at large k: its products take about 1%
   longer from k = 24576 on. The fixed saving of about 3 ms still outweighs that at 49152.
 - The Day 5 model gives both kernels the same loop, so it predicts no crossover at all. This

@@ -1,0 +1,11 @@
+command         ./build/bench_dgemm --moduli 16 --backends unfused,fused --k-values 256,1024,4096
+date            2026-12-27T08:57:24+01:00
+job             30263550 on l50036
+source          4798ec9ab0c762fe285f895178eb30850a5a8137
+nvcc            13.3.33
+gcc             13.4.0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9b6f4546-d671-8e78-2463-a147233a0c53, 580.196.11, 81920 MiB, 210 MHz, 1593 MHz, 44, 69.01 W, 500.00 W, 0x0000000000000001
+exit status     0
+name, uuid, driver_version, memory.total [MiB], clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], power.limit [W], clocks_event_reasons.active
+NVIDIA A100-SXM4-80GB, GPU-9b6f4546-d671-8e78-2463-a147233a0c53, 580.196.11, 81920 MiB, 1410 MHz, 1593 MHz, 59, 110.75 W, 500.00 W, 0x0000000000000000

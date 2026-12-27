@@ -8,16 +8,18 @@ fusion is measured on its own.
 ![Rate of the three backends and time saved by fusion against the inner dimension](docs/figures/k_sweep.svg)
 
 - **Fusion saves 49% of the total time at k = 256 and 4% at k = 16384** (m = n = 8192). It
-  saves a fixed time per output entry, while the multiplication grows with k. From about
-  k = 24576 on, the two are tied.
-- **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384), and 25 to 38% faster than GEMMul8
-  and 40 to 113% faster than fp64-emu on the same GPU for n = 1024 to 16384.
+  saves a fixed time per output entry, while the multiplication grows with k. The saving is
+  below 3% from k = 24576 on and gone at k = 65536.
+- **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384, 16 moduli), and 25 to 38% faster than
+  GEMMul8 on the same GPU for n = 1024 to 16384. Fusion is only part of that: without it,
+  this library is 4% slower to 32% faster.
 - **Limits:** slower than native DGEMM for small matrices (n = 1024) and small k (up to 512).
   As accurate as native DGEMM for ordinary inputs, but **not** if entries within a row of A or
   a column of B differ by many orders of magnitude, and such inputs are not detected; see
   [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
 
-The results of all backends are equal bit for bit to those of an exact reference.
+All backends give the same result bit for bit. Small shapes are compared with an exact
+reference, large ones, up to n = 8192, with each other and with native DGEMM.
 
 ## Method
 
@@ -62,6 +64,10 @@ The last column compares `fused` with `unfused`. All three compute the products 
 in one kernel launch. The two CUTLASS backends pick the fastest of six kernel variants for
 each shape, always the same one for both.
 
+`unfused` is the best unfused way that was found. Computing the products in panels small enough
+for the L2 cache, and reducing each at once, was slower for all 15 panel shapes tried
+([details](results/README.md#would-smaller-panels-help-without-fusion)).
+
 Without fusion, the step from INT32 to UINT8 is a separate kernel. With fusion it disappears:
 
 ![Time of each step relative to native DGEMM, without and with fusion](docs/figures/phases.svg)
@@ -78,6 +84,13 @@ Compared with two other Ozaki-II libraries on the same GPU and the same matrices
 | 4096 | 18.4 | **25.1** | 19.7 | 16.8 |
 | 8192 | 18.9 | **29.5** | 22.5 | 21.1 |
 | 16384 | 19.0 | **32.2** | 23.3 | 23.0 |
+
+- At n = 16384, most of the lead over GEMMul8 comes from the CUTLASS multiply loop, which is
+  faster than that of cuBLAS: `unfused` is already 32% ahead, `fused` 38%. At n = 1024 it is
+  fusion: `unfused` is 4% behind, `fused` 25% ahead.
+- This library was improved three times after the first comparison, in which GEMMul8 was
+  faster up to n = 2048. The other two were not changed. The authors of GEMMul8 suggest 14
+  or 15 moduli; with 14 for both, the lead is 21 to 38%.
 
 All three have the same error. For fp64-emu one input was transposed beforehand, as in its
 published numbers.
@@ -112,7 +125,7 @@ number of moduli whose largest error is no larger than that of native DGEMM, for
 - The default of 16 moduli is enough up to phi = 1.5.
 - **Known failure:** the columns of A have very different sizes and the rows of B make
   up for it. 16 moduli are enough for sizes spread over 10 bits, but from 30 bits on not
-  even 20 are. With 40 bits, 16 moduli give errors of 1.1e-07 relative to abs(A) abs(B),
+  even 20 are. With 40 bits, 16 moduli give errors of 9.6e-08 relative to abs(A) abs(B),
   where native DGEMM has 4.7e-16. The library does not detect such inputs.
 
 Details: [results/README.md](results/README.md).
@@ -126,8 +139,9 @@ work, fitted to part of the A100 data.
   all emulated times were 23 to 71% longer than predicted. This exposed a slowdown in the
   library for k that are not close to a multiple of 32. With that fixed, all 84 times are
   within 8%, with the same parameters.
-- **Winner:** before the fix, the model picked the faster of an emulation and native DGEMM in
-  53 of 59 cases. Always giving the same answer would be right in 41.
+- **Winner:** before the fix, the model picked the faster of `fused` and native DGEMM at 17 of
+  20 shapes. Always giving the same answer would be right at 11.
+- **Range:** fitted for k up to 16384. At k = 65536 it is 10 to 19% too fast.
 - **Blackwell:** scaled with published hardware figures, it predicts 137 TFLOPS for GEMMul8 on
   a B200 (n = 16384), where 125 and later 137 were published. Two errors cancel in this
   number, and at n = 1024 the prediction is 4 to 5 times too fast. No Blackwell GPU was used
