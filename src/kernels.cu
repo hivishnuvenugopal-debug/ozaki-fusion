@@ -258,8 +258,12 @@ __device__ Loss loss_of_entries(const Vectors& x, const LossTerms& terms, int v,
     for (int i = 0; i < kBatch; ++i) {
       const int at = l + i * step;
       if (at >= end) break;
-      const double y = fabs(times_pow2(value[i], terms.shift_of_entry ? terms.shift[at]
-                                                                      : shift));
+      // An entry can be so small that scaling it gives 0. It must still count as cut off, so
+      // use at least 2^-400. The product of two such numbers is not 0 in FP64, and next to
+      // entries of ordinary size they do not matter.
+      const double scaled = fabs(times_pow2(value[i], terms.shift_of_entry ? terms.shift[at]
+                                                                           : shift));
+      const double y = value[i] == 0 ? 0.0 : fmax(scaled, 0x1p-400);
       const double cut = y - trunc(y);  // exact
       if (terms.weight) {
         const Loss w = terms.weight[at];

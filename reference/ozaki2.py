@@ -306,8 +306,15 @@ def scaling_loss(a, b, s, t):
     that are small in their row of A but meet large ones in B.
     """
     a, b = _check_input(a, b)
-    x = np.abs(np.ldexp(a, np.asarray(s)[:, None]))
-    y = np.abs(np.ldexp(b, np.asarray(t)[None, :]))
+
+    def scaled(x, shift):
+        # An entry can be so small that scaling it gives 0. It must still count as cut off,
+        # so use at least 2^-400. The product of two such numbers is not 0 in FP64, and next
+        # to entries of ordinary size they do not matter.
+        return np.where(x == 0, 0.0, np.maximum(np.abs(np.ldexp(x, shift)), 2.0**-400))
+
+    x = scaled(a, np.asarray(s)[:, None])
+    y = scaled(b, np.asarray(t)[None, :])
     dx, dy = x - np.trunc(x), y - np.trunc(y)
 
     def worst(x, dx, y, dy):

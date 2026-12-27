@@ -171,6 +171,16 @@ class SchemeTest(unittest.TestCase):
                     self.assertLessEqual(float(worst), loss * (1 + 1e-12))
                     self.assertLess(loss, 100 * float(worst))  # not far too large
 
+    def test_scaling_loss_with_entries_that_vanish(self):
+        # The exact product is 2, but the emulation loses all of it. From about 2^567 on, the
+        # small entries are 0 even in FP64 after scaling.
+        for e in (30, 100, 550, 600, 1000):
+            a, b = np.array([[2.0**e, 2.0**-e]]), np.array([[2.0**-e], [2.0**e]])
+            r = oz.ozaki2_gemm(a, b, 16)
+            self.assertEqual(r["c"][0, 0], 2.0 if e == 30 else 0.0)
+            loss = oz.scaling_loss(a, b, r["s"], r["t"])
+            self.assertAlmostEqual(loss, 0.0 if e == 30 else 1.0)
+
     def test_scaling_loss_is_zero_if_nothing_is_cut_off(self):
         a = self.rng.integers(-9, 9, (5, 30)) * 1.0
         b = self.rng.integers(-9, 9, (30, 6)) * 1.0

@@ -10,13 +10,13 @@ fusion is measured on its own.
 - **Fusion saves 49% of the total time at k = 256 and 4% at k = 16384** (m = n = 8192). It
   saves a fixed time per output entry, while the multiplication grows with k. The saving is
   below 3% from k = 24576 on and gone at k = 65536.
-- **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384, 16 moduli), and 25 to 38% faster than
-  GEMMul8 on the same GPU for n = 1024 to 16384. Fusion is only part of that: without it,
-  this library is 4% slower to 32% faster.
-- **Limits:** slower than native DGEMM for small matrices (n = 1024) and small k (up to 512).
-  As accurate as native DGEMM for ordinary inputs, but **not** if entries within a row of A or
-  a column of B differ by many orders of magnitude. The library warns about most such inputs,
-  but not all; see [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
+- **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384), and 25 to 38% faster than GEMMul8
+  on the same GPU (without fusion: 4% slower to 32% faster). Speeds are without the input
+  check, which is on by default and costs 2 to 41%.
+- **Limits:** slower than native DGEMM at n = 1024, with the check also at 2048, and for k up to
+  512. **Less accurate** if entries within a row of A or a column of B differ by many orders
+  of magnitude. The check finds the worst such inputs, but not all; see
+  [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
 
 All backends give the same result bit for bit. Small shapes are compared with an exact
 reference, large ones, up to n = 8192, with each other and with native DGEMM.
@@ -64,9 +64,9 @@ The last column compares `fused` with `unfused`. All three compute the products 
 in one kernel launch. The two CUTLASS backends pick the fastest of six kernel variants for
 each shape, always the same one for both.
 
-`unfused` is the best unfused way that was found. Computing the products in panels small enough
-for the L2 cache, and reducing each at once, was slower for all 15 panel shapes tried
-([details](results/README.md#would-smaller-panels-help-without-fusion)).
+`unfused` is the best unfused way that was found. Computing the products in panels and reducing
+each at once was slower for all 15 panel sizes tried at m = n = 8192 and three values of k,
+six of them small enough for the L2 cache ([details](results/README.md#would-smaller-panels-help-without-fusion)).
 
 Without fusion, the step from INT32 to UINT8 is a separate kernel. With fusion it disappears:
 
@@ -136,12 +136,21 @@ and column of C, and warns above 1e-15. Tested with 10 new random seeds and 13 t
 |---|---|---|---|
 | Known failure, 0 to 40 bits | 788 cases | 788 | 42 of 412 |
 | Entries spread by phi = 0 to 4 | 913 cases | 681 | 114 of 1247 |
+| The same, 16 moduli, k = 1024 | 41 cases | **0** | 0 of 49 |
+| k = 4096 | 40 cases | 31 | 0 of 50 |
+| k = 16384 | 39 cases | 39 | 6 of 51 |
 
-- **No warning is no guarantee.** An average hides single bad entries, which is what happens
-  for large phi. Finding them would take another matrix product.
-- **The check takes time:** 2% at n = 16384, 4% at 8192, 7% at 4096, 18% at 2048 and 41% at
-  1024. All speeds on this page are measured without it. `options.check_scaling = false`
-  turns it off.
+- **No warning is no guarantee.** The check finds rows and columns that are bad as a whole. An
+  average hides single bad entries, which is what happens for large phi, above all for small
+  k. Finding them would take another matrix product.
+- **The check takes time.** All other speeds on this page are measured without it;
+  `options.check_scaling = false` turns it off. TFLOPS, m = n = k:
+
+  | n | 1024 | 2048 | 4096 | 8192 | 16384 |
+  |---|---|---|---|---|---|
+  | Native DGEMM | 15.3 | 17.8 | 18.7 | 18.8 | 19.0 |
+  | `fused` | 10.5 | 18.9 | 24.9 | 29.8 | 32.2 |
+  | `fused` with the check (default) | 7.5 | 16.1 | 23.2 | 28.6 | 31.7 |
 
 Details: [results/README.md](results/README.md).
 

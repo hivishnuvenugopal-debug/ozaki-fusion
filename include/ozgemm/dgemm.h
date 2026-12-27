@@ -102,13 +102,16 @@ struct ScalingCheck {
   // native DGEMM was used.
   bool checked = false;
   // Upper bound of the average error in the worst row or column of C, relative to
-  // |A| |B|. 0 if nothing was cut off. Usually several times the true error.
+  // |A| |B|. 0 if nothing was cut off. The largest error of a single entry can be far
+  // above it.
   double error = 0;
   // error > kLimit: use more moduli, or native DGEMM.
   bool warning = false;
 
   // No warning does not guarantee that every single entry is accurate, because the error
-  // is an average. See results/README.md for inputs on which the check was tested.
+  // is an average. It finds rows of A and columns of B that are badly scaled as a whole. It
+  // often misses entries of randomly spread sizes, above all for small k: in the test at
+  // k = 1024 with 16 moduli it missed all of these. See results/README.md.
   static constexpr double kLimit = 1e-15;
 };
 

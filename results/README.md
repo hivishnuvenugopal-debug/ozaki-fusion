@@ -185,8 +185,9 @@ All numbers: `python3 scripts/summarize_accuracy.py results/30263548/accuracy_sw
 
 It notices the failure above every time, but not every inaccurate result. The check bounds the
 average error of each row and column of C relative to abs(A) abs(B), and warns if the largest is
-above 1e-15. The limit was chosen on other, smaller matrices. Job 30263937 uses random seeds
-that had not been used before. "Inaccurate" means that the largest error relative to abs(A)
+above 1e-15. The limit was chosen in a small experiment with the Python reference, which is not
+stored here, on inputs of the same two kinds. Job 30263937 uses new random seeds, but it does
+not show how the check does on other kinds of input. "Inaccurate" means that the largest error relative to abs(A)
 abs(B) is above that of native DGEMM:
 
 | Input | Moduli | Inaccurate, warning | Inaccurate, no warning | Accurate, warning | Accurate, no warning |
@@ -195,9 +196,16 @@ abs(B) is above that of native DGEMM:
 | | 16 | 90 | 0 | 20 | 40 |
 | phi = 0 to 4 | 13 to 20 | 681 | 232 | 114 | 1133 |
 | | 16 | 70 | 50 | 6 | 144 |
+| | 16, k = 1024 | 0 | 41 | 0 | 49 |
+| | 16, k = 4096 | 31 | 9 | 0 | 50 |
+| | 16, k = 16384 | 39 | 0 | 6 | 45 |
+
+The cases are not independent: the same matrices are used for all numbers of moduli.
 
 - **For graded inputs, whole rows and columns are bad**, so the average shows it.
-- **For large phi, only a few entries are bad.** The average stays small and the check is silent.
+- **For large phi, only a few entries are bad.** The average stays small and the check is often
+  silent. With 16 moduli it missed every inaccurate case at k = 1024 and none at k = 16384: a
+  small k leaves more bits for each entry, so the average falls while the worst entry stays.
   With 16 moduli, the largest error without a warning is 2.2e-09, at phi = 4. A bound for
   each entry would need abs(A) abs(B), which is as much work as another DGEMM.
 - Warnings without need come from cases close to the limit. With 16 moduli and graded inputs,
@@ -301,9 +309,9 @@ Time from INT8 to UINT8 residues relative to `unfused`, m = n = 8192, 16 moduli:
 | Best of 15 panel shapes | +2.0% | +2.3% | +1.7% |
 | `fused`, for comparison | -62% | -42% | -17% |
 
-All panel shapes are slower, and those that fit the cache clearly. Panels need more
-launches, each of which waits for the previous one, and that costs more than the cache can
-save. Not tried: several launches at the same time in different streams.
+All panel shapes are slower. The six that fit the cache are slower by 11 to 79%. The likely
+reason is that panels need more launches, each of which waits for the previous one. Cache use
+was not measured. Not tried: several launches at the same time in different streams.
 
 ## What does the time consist of?
 

@@ -241,6 +241,12 @@ class DgemmTest(unittest.TestCase):
                 mixed[1][:, 7] = np.ldexp(1.0, g)    # ... or one column of B
                 mixed[0] = np.ldexp(mixed[0], -g)
             self.assertEqual(self.scaling_check(*mixed)[2], 1, part)
+        # Entries so small that scaling makes them 0: the product is 2, the emulation gives 0.
+        for e in (100, 550, 600, 1000):
+            checked, error, warning, _ = self.scaling_check(
+                np.array([[2.0**e, 2.0**-e]]), np.array([[2.0**-e], [2.0**e]]))
+            self.assertEqual((checked, warning), (1, 1), e)
+            self.assertAlmostEqual(error, 1.0)
         # Nothing is cut off from integers, however different their sizes are.
         g = self.rng.integers(0, 20, 1024)
         a = np.ldexp(self.rng.integers(-9, 10, (200, 1024)) * 1.0, g)
