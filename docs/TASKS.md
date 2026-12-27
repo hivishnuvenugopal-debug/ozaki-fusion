@@ -113,13 +113,13 @@ records 36 of them. Totals are always measured without profiling.
 - [ ] 5.8 Resume bullets using measured numbers only
 - [ ] 5.9 Optional: run the `cublas` backend on a rented B200
 
-| Success measure | Target |
-|---|---|
-| Fused or unfused: model picks the measured winner | At least 90% of non-tied shapes |
-| Model error on held-out A100 sizes | Within 10% |
-| B200 prediction vs GEMMul8's published 125 TFLOPS (n = 16384, N = 16) | Within 25% |
-| Fresh clone on Levante | Builds and passes tests using only the README |
-| README | Main result and its limits visible without scrolling |
+| Success measure | Target | Result |
+|---|---|---|
+| Fused or unfused: model picks the measured winner | At least 90% of non-tied shapes | Met: 45 of 45. Easy, because `fused` always wins. Against native DGEMM: 53 of 59 |
+| Model error on held-out A100 sizes | Within 10% | Missed at five values of k where the library was slow, by up to 41%, and once by 10.4% at a small shape. All other times within 10%. With the library fixed, all 84 times of the same shapes are within 8% |
+| B200 prediction vs GEMMul8's published 125 TFLOPS (n = 16384, N = 16) | Within 25% | |
+| Fresh clone on Levante | Builds and passes tests using only the README | |
+| README | Main result and its limits visible without scrolling | |
 
 Fixed before the check of 5.2 was run:
 

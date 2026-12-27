@@ -29,6 +29,7 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30253385 | `bench_dgemm`, 14 and 15 moduli |
 | 30262589, 30262590 | `bench_dgemm`, 16 moduli, 21 shapes that were not measured before, to check the performance model |
 | 30262636 | `bench_dgemm` at m = n = 2560 with neighbouring values of k, to find out why some of them are slow |
+| 30262697, 30262698 | The 21 shapes of 30262589 and 30262590 again, after k is rounded up to a multiple of 64 |
 | 30253708 | Accuracy for 13 to 20 moduli and widely spread exponents (`bench_accuracy`), 10 random seeds |
 | 30253709 | `bench_compare` again with the tuned kernels |
 
@@ -306,6 +307,23 @@ Which way of computing is faster (ties are times within 3%):
 - All six wrong picks are at the slow values of k.
 - What fusion saves is predicted within 4 percentage points at every shape, the slow ones
   included.
+
+**After the fix.** The library now rounds k up to a multiple of 64, using the zeros that
+already follow the residues. Total time of `fused` in ms, jobs 30262589 and 30262590 before,
+30262697 and 30262698 after:
+
+| Shape | n = 1700, k = 1700 | n = 2560, k = 1800 | n = 2560, k = 3500 | n = 5000, k = 5000 | n = 10240, k = 900 |
+|---|---|---|---|---|---|
+| Before | 0.840 | 1.701 | 3.038 | 15.335 | 13.540 |
+| After | 0.658 | 1.287 | 2.129 | 10.248 | 10.780 |
+| Native | 0.593 | 1.359 | 2.675 | 13.875 | 10.363 |
+
+- `fused` is now faster than native DGEMM at three of these shapes, where it was slower.
+- With the same parameters as before, all 63 emulated times are within 5.2% and all 21 native
+  ones within 7.9%. The model picks the faster way in all 79 cases that are not ties.
+- This second check is not independent, because the first one led to the fix. The first
+  one is the result of the test.
+- Earlier results are not affected: they all use multiples of 64.
 
 ## Does it matter which kernel variant is used?
 
