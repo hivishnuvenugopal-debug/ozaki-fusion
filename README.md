@@ -188,7 +188,12 @@ python3 scripts/perf_model.py fit tools/a100_model.json \
     --steps results/30253384
 ```
 
-The model is explained at the top of `scripts/perf_model.py`.
+The model is explained at the top of `scripts/perf_model.py`. To predict Blackwell GPUs
+from it, see [docs/PREDICTION_BLACKWELL.md](docs/PREDICTION_BLACKWELL.md):
+
+```bash
+python3 scripts/predict_blackwell.py tools/a100_model.json
+```
 
 ## Layout
 
