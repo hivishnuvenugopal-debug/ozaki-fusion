@@ -14,7 +14,7 @@ and GPU state; each CSV row also names the GPU and commit. Files are never edite
 | 30250955 | `bench_fusion` at k = 1024 and 4096: calibration of the prediction |
 | 30250984 | `bench_fusion`, sweep over k and square sizes, measured after the prediction |
 | 30251041 | `bench_dgemm` with all three backends, 16 moduli |
-| 30252157 | This library, GEMMul8 and fp64-emu on the same matrices (`bench_compare`), with the error of each result in `accuracy.csv` |
+| 30252157 | This library, GEMMul8 and fp64-emu on the same matrices (`bench_compare`), with the error of each result in `accuracy.csv`. Built with uncommitted changes, so it is only used to show the state before the improvements. The other libraries and native DGEMM are within 2.2% of the final job 30253709 |
 | 30252009 | The benchmark that comes with fp64-emu, unchanged (`scripts/run_fp64_emu_benchmark.sh`) |
 | 30252010 | `bench_int8_gemm` again, with cuBLAS also given 32 and 256 MiB of workspace |
 | 30252456 | `bench_dgemm` with all three backends and 14 to 16 moduli, after scaling, residues and reconstruction were made faster |
@@ -91,13 +91,13 @@ m = n; 16 moduli unless stated otherwise:
   shapes: native 2.6e-16, 14 moduli 3.1e-16, 15 and 16 moduli 1.5e-17. These
   entries, uniform - 0.5, are the easiest case; see the next section.
 
-**fp64-emu with each path pinned**, in TFLOPS, 16 moduli (job 30252157):
+**fp64-emu with each path pinned**, in TFLOPS, 16 moduli (job 30253709):
 
 | Path | n = k = 1024 | 2048 | 4096 | 8192 | 16384 | n = 8192, k = 256 | k = 1024 | k = 4096 |
 |---|---|---|---|---|---|---|---|---|
-| Fused, A transposed beforehand | 4.8 | 8.7 | 13.3 | 17.0 | 19.2 | 3.0 | 8.2 | 14.5 |
-| cuBLAS, A transposed beforehand | 4.4 | 10.6 | 16.6 | 21.1 | 22.8 | 3.5 | 10.1 | 18.3 |
-| Fused, standard layout | 4.5 | 8.5 | 13.0 | 16.6 | 19.1 | 3.0 | 8.2 | 14.4 |
+| Fused, A transposed beforehand | 4.8 | 8.7 | 13.4 | 17.0 | 19.2 | 3.0 | 8.2 | 14.5 |
+| cuBLAS, A transposed beforehand | 4.4 | 10.6 | 16.8 | 21.3 | 23.0 | 3.5 | 10.2 | 18.6 |
+| Fused, standard layout | 4.5 | 8.5 | 13.2 | 16.6 | 19.1 | 3.0 | 8.2 | 14.4 |
 | cuBLAS, standard layout | 2.1 | 3.4 | 3.9 | 4.1 | fails | 2.2 | 3.5 | 4.0 |
 
 - With A transposed beforehand, its fused kernel wins only at n = 1024 on this GPU.

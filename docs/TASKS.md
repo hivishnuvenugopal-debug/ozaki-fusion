@@ -138,9 +138,10 @@ Fixed before the check of 5.2 was run:
 
 ## Every day
 
-- [ ] All tests pass before the day's last commit
-- [ ] New code is thoroughly commented, including the numerical reasoning
-- [ ] Raw benchmark output is saved with GPU model, CUDA version and commit hash
+- [x] All tests pass before the day's last commit
+- [x] New code is thoroughly commented, including the numerical reasoning
+- [x] Raw benchmark output is saved with GPU model, CUDA version and commit hash. One early job
+      (30252157) was built with uncommitted changes; no final number depends on it
 
 ## Overall success
 
