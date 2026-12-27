@@ -117,6 +117,7 @@ class Output {
   std::FILE* file_ = nullptr;
 };
 
+// Errors of native DGEMM and of every number of moduli for one input and one seed.
 void run_case(Output& output, cublasHandle_t handle, ozgemm::Dgemm& gemm, Input input,
               double spread, int k, int seed) {
   constexpr int n = kSize;

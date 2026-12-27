@@ -20,6 +20,12 @@ cudaError_t fetch(T* dst, int rows, int columns, const T* src, int ld) {
                       columns, cudaMemcpyDeviceToHost);
 }
 
+// The documented defaults. The tests name every option, so they would not notice a
+// change.
+static_assert(ozgemm::Options{}.backend == ozgemm::Backend::kFused &&
+                  ozgemm::Options{}.num_moduli == 16 && ozgemm::Options{}.single_launch,
+              "the defaults differ from the documentation");
+
 }  // namespace
 
 extern "C" {

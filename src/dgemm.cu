@@ -16,6 +16,8 @@
 namespace ozgemm {
 namespace {
 
+// Translate the error codes of CUDA and cuBLAS. Only a lack of memory is told apart,
+// because the caller can do something about it.
 Status from(cudaError_t e) {
   if (e == cudaSuccess) return Status::kSuccess;
   return e == cudaErrorMemoryAllocation ? Status::kOutOfMemory : Status::kCudaError;
@@ -74,6 +76,7 @@ Dgemm::~Dgemm() {
   cudaFreeHost(flags_);
 }
 
+// Create what every call needs, on the first call. The constructor cannot report errors.
 Status Dgemm::init() {
   if (!handle_) OZGEMM_TRY(from(cublasCreate(&handle_)));
   if (!flags_) {
@@ -87,8 +90,10 @@ Status Dgemm::init() {
   return Status::kSuccess;
 }
 
+// Choose the memory layout for this shape and make the workspace large enough.
 Status Dgemm::reserve(int m, int n, int k, const Options& options) {
   const size_t moduli = options.num_moduli;
+  // Whole slices of the kernels. multiply() explains why that matters.
   layout_.residue_ld = round_up(k, 64);
   // Room for the rows that are added to make m a multiple of 16; see run().
   layout_.a_stride = size_t(layout_.residue_ld) * round_up(m, 16);
@@ -264,6 +269,7 @@ Status Dgemm::multiply(int m, int n, int k, const Vectors& rows, const Vectors& 
   return Status::kSuccess;
 }
 
+// The events were recorded by run() in the order in which the phases follow each other.
 Status Dgemm::phase_times(PhaseTimes* out) {
   if (profiled_launches_ == 0) return Status::kInvalidArgument;
   OZGEMM_TRY(from(cudaEventSynchronize(events_[num_events_ - 1])));

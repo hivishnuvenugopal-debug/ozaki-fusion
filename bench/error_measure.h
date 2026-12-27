@@ -24,6 +24,7 @@
 
 namespace ozbench {
 
+// Largest error over all entries in each of the three measures.
 struct Errors {
   double relative = 0, componentwise = 0, normwise = 0;
 };

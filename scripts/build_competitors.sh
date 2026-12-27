@@ -2,7 +2,7 @@
 # Fetch and build the two libraries that bench_compare measures against, at fixed
 # versions, into third_party/ (not part of this repository). Run on a login node
 # of Levante, because compute nodes may have no internet access. Takes about
-# 20 minutes and 10 GB. Finished steps are skipped when run again.
+# 15 minutes and 10 GB. Finished steps are skipped when run again.
 #
 # Afterwards: scripts/build.sh -DOZGEMM_COMPARE=ON
 #   JOBS   parallel compile jobs (default: 4, because login nodes are shared)

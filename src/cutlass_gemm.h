@@ -176,6 +176,7 @@ struct VariantKernels {
   cudaError_t (*attributes)(bool fused, cudaFuncAttributes* out);
 };
 
+// Compiles both kernels for one set of parameters and returns functions that start them.
 template <int kM, int kN, int kK, int kStages, int kSwizzle>
 constexpr VariantKernels variant_kernels() {
   using Unfused = Int8Gemm<StoreProduct, kM, kN, kK, kStages, kSwizzle>;

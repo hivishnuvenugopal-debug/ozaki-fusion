@@ -24,6 +24,7 @@ const VariantKernels& kernels_of(int variant) {
 
 }  // namespace
 
+// See kernels.h for these three functions.
 bool launch_unfused(int variant, const ProductBatch& p, int32_t* out) {
   return kernels_of(variant).unfused(p, out);
 }

@@ -19,6 +19,7 @@ struct Vectors {
   int64_t vector_step;
   int64_t entry_step;
 };
+// The rows of a column-major A (m x k), and the columns of a column-major B (k x n).
 inline Vectors rows_of(const double* a, int m, int k, int lda) {
   return {a, m, k, 1, lda};
 }

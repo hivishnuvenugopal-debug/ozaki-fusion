@@ -2,7 +2,7 @@
 
 Run from the project root: python3 -m unittest discover -s tests -v
 
-The GPU code will be checked against the reference, so the reference itself is
+The GPU code is checked against the reference, so the reference itself is
 checked here against results obtained in a different way: the direct integer
 product, the exact rational product, and a proven error bound.
 """

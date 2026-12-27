@@ -41,6 +41,7 @@ struct Case {
   std::string unit;        // unit of work / time / 1e12: "TFLOPS", "TOPS", "TB/s"
 };
 
+// One way of computing something, with the function that is timed.
 struct Variant {
   Case info;
   // Starts the GPU work. It may return before the work is finished, because the
@@ -48,6 +49,7 @@ struct Variant {
   std::function<void()> call;
 };
 
+// What was measured for a variant; becomes one CSV row.
 struct Result {
   Case info;
   Stats seconds;

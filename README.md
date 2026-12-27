@@ -1,18 +1,48 @@
-# FP64 matrix multiplication on INT8 Tensor Cores
+# When does kernel fusion pay off for FP64 emulation?
 
-A study of when kernel fusion pays off for Ozaki-II DGEMM emulation on NVIDIA
-A100. **Work in progress:** the emulated DGEMM works with three backends for the
-INT8 products: cuBLAS, a CUTLASS kernel, and the same CUTLASS kernel with the modular
-reduction fused into it. All three match an exact reference bit for bit. Fusion
-saves 4 to 23% of the total time for square matrices, and up to 49%
-for short inner dimensions.
-
-See [docs/PLAN.md](docs/PLAN.md) for the question, method and earlier work, and
-[docs/TASKS.md](docs/TASKS.md) for progress.
-
-## Results so far
+DGEMM computed on the INT8 Tensor Cores of an NVIDIA A100 with Ozaki scheme II, in CUDA C++
+and CUTLASS. One kernel both multiplies and reduces its results modulo m ("fused"). It is
+compared with the same kernel followed by a separate reduction ("unfused"), so the effect of
+fusion is measured on its own.
 
 ![Rate of the three backends and time saved by fusion against the inner dimension](docs/figures/k_sweep.svg)
+
+- **Fusion saves 49% of the total time at k = 256 and 4% at k = 16384** (m = n = 8192). It
+  saves a fixed time per output entry, while the multiplication grows with k. From about
+  k = 24576 on, the two are tied.
+- **Up to 32.2 TFLOPS, 1.7 times native DGEMM** (n = 16384), and 25 to 38% faster than GEMMul8
+  and 40 to 113% faster than fp64-emu on the same GPU for n = 1024 to 16384.
+- **Limits:** slower than native DGEMM for small matrices (n = 1024) and small k (up to 512).
+  As accurate as native DGEMM for ordinary inputs, but **not** if entries within a row of A or
+  a column of B differ by many orders of magnitude, and such inputs are not detected; see
+  [Accuracy](#accuracy). One A100 type tested; no transposed inputs.
+
+The results of all backends are equal bit for bit to those of an exact reference.
+
+## Method
+
+An FP64 product is replaced by N products of small integers, which are exact:
+
+1. **Scale** each row of A and column of B by a power of two and cut off the fraction.
+2. **Residues:** reduce every entry modulo N coprime numbers up to 256. Each fits INT8.
+3. **Multiply** the residue matrices, one INT8 product with INT32 sums for each modulus.
+4. **Reduce** the sums modulo m to UINT8.
+5. **Reconstruct** the exact integer result with the Chinese Remainder Theorem.
+6. **Scale back** and round once to FP64.
+
+Only steps 1 and 6 lose information. The three backends differ in steps 3 and 4:
+
+| Backend | Step 3 | Step 4 |
+|---|---|---|
+| `cublas` | cuBLAS INT8 GEMM, writes INT32 | separate kernel |
+| `unfused` | CUTLASS kernel, writes INT32 | the same separate kernel |
+| `fused` (default) | the CUTLASS kernel of `unfused` | in registers, before UINT8 is written |
+
+`unfused` exists only for the comparison. Measured against `cublas`, the gain of `fused` has
+a second cause, a faster multiply loop. How the plan and the question developed is in
+[docs/PLAN.md](docs/PLAN.md).
+
+## Results
 
 Throughput in TFLOPS of the three backends with 16 moduli on an A100-SXM4-80GB,
 uniform random matrices:
@@ -28,14 +58,11 @@ uniform random matrices:
 | 8192 | 1024 | 18.7 | 11.9 | 12.7 | 19.3 | 34% |
 | 8192 | 4096 | 18.7 | 20.3 | 23.0 | 27.0 | 15% |
 
-The last column compares `fused` with `unfused`, which differ in nothing else. The
-rest of the gain over `cublas` comes from a faster multiply loop. All three compute the
-products of all moduli in one kernel launch. The two CUTLASS backends pick the fastest
-of six kernel variants for each shape, always the same one for both. How well the
-saving was predicted beforehand is in [docs/PREDICTION.md](docs/PREDICTION.md).
+The last column compares `fused` with `unfused`. All three compute the products of all moduli
+in one kernel launch. The two CUTLASS backends pick the fastest of six kernel variants for
+each shape, always the same one for both.
 
-Without fusion, the step from INT32 to UINT8 is a separate kernel. With fusion it
-disappears:
+Without fusion, the step from INT32 to UINT8 is a separate kernel. With fusion it disappears:
 
 ![Time of each step relative to native DGEMM, without and with fusion](docs/figures/phases.svg)
 
@@ -52,9 +79,8 @@ Compared with two other Ozaki-II libraries on the same GPU and the same matrices
 | 8192 | 18.9 | **29.5** | 22.5 | 21.1 |
 | 16384 | 19.0 | **32.2** | 23.3 | 23.0 |
 
-All three have the same error. For fp64-emu one input was transposed beforehand, as
-in its published numbers. Settings and details:
-[results/README.md](results/README.md).
+All three have the same error. For fp64-emu one input was transposed beforehand, as in its
+published numbers.
 
 Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
 
@@ -66,8 +92,7 @@ Fewer moduli are faster and less accurate. With the fused backend, m = n = k:
 | 8192 | 18.9 | 33.7 | 31.6 | 29.6 |
 | 16384 | 18.9 | 36.5 | 34.1 | 32.1 |
 
-For these shapes, the `fused` backend is faster than native DGEMM from n = 2048 on, but
-not at n = 1024.
+Settings, more shapes and all raw data: [results/README.md](results/README.md).
 
 ## Accuracy
 
@@ -92,24 +117,64 @@ number of moduli whose largest error is no larger than that of native DGEMM, for
 
 Details: [results/README.md](results/README.md).
 
+## Performance model
+
+`scripts/perf_model.py` describes the time of each step by a fixed cost and a cost per unit of
+work, fitted to part of the A100 data.
+
+- **On shapes it had not seen,** the first check missed the target of 10%: at five of 21 shapes
+  all emulated times were 19 to 41% longer than predicted. This exposed a slowdown in the
+  library for k that are not close to a multiple of 32. With that fixed, all 84 times are
+  within 8%, with the same parameters.
+- **Winner:** before the fix, the model picked the faster of an emulation and native DGEMM in
+  53 of 59 cases. Always giving the same answer would be right in 41.
+- **Blackwell:** scaled with published hardware figures, it predicts 137 TFLOPS for GEMMul8 on
+  a B200 (n = 16384), where 125 and later 137 were published. Two errors cancel in this
+  number, and at n = 1024 the prediction is 4 to 5 times too fast. No Blackwell GPU was used
+  here.
+
+Reports: [on the A100](results/README.md#does-the-model-predict-other-shapes),
+[the predicted crossover](docs/PREDICTION.md), [Blackwell](docs/PREDICTION_BLACKWELL.md).
+
+## Earlier work
+
+The algorithm and the idea of fusing the reduction are not new:
+
+- Ozaki scheme II: [Ozaki, Uchino, Imamura](https://arxiv.org/abs/2504.08009). It extends the
+  scheme of Ozaki et al. (2012).
+- [GEMMul8](https://github.com/RIKEN-RCCS/GEMMul8) ([paper](https://arxiv.org/abs/2508.03984)):
+  Ozaki-II on cuBLAS products, not fused.
+- [fp64-emu](https://github.com/CharlesCNorton/fp64-emu): a fused kernel for Ampere, written
+  before this one.
+- [EmuGEMM](https://arxiv.org/abs/2606.25453): fused kernels for Hopper and Blackwell.
+- cuBLAS has its own FP64 emulation, with Ozaki-II since CUDA 13.4.2.
+
+What this project adds is the controlled comparison with and without fusion on the A100, and a
+model that was checked against it. The kernels are written independently on top of
+[CUTLASS](https://github.com/NVIDIA/cutlass).
+
 ## Use
 
 ```cpp
 #include "ozgemm/dgemm.h"
 
 ozgemm::Dgemm gemm;        // keeps its workspace between calls
-ozgemm::Options options;   // 16 moduli and cuBLAS by default
-options.backend = ozgemm::Backend::kFused;  // or kCublas, kUnfused
+ozgemm::Options options;   // 16 moduli and the fused kernel by default
 // C = alpha * A * B + beta * C, column-major matrices in GPU memory
 ozgemm::Status status = gemm.run(m, n, k, alpha, a, lda, b, ldb, beta, c, ldc, options);
 ```
 
-Limits: no transposed inputs, one GPU, k at most 131071. Inputs with NaN or Inf are
-passed on to native DGEMM. At n = 16384 the workspace takes about 13 GB with `fused` and
-30 GB with the other two backends. `options.single_launch = false` reduces the 30 GB to
-14 GB, but is slower for small matrices.
+- No transposed inputs, one GPU, k at most 131071.
+- Inputs with NaN or Inf are passed on to native DGEMM. Small matrices are not, although
+  native DGEMM is faster for them.
+- At n = 16384 the workspace takes about 13 GB with `fused` and 30 GB with the other two
+  backends. For these, `options.single_launch = false` reduces it to 14 GB, but is slower for
+  small matrices.
 
-## Toolchain
+## Reproduce
+
+Needs an A100. The scripts are written for the cluster Levante of DKRZ, whose modules and
+paths are in `env/levante.sh`. Elsewhere, change that file and the headers in `slurm/`.
 
 | Component | Pinned version | Where it is set |
 |---|---|---|
@@ -118,22 +183,43 @@ passed on to native DGEMM. At n = 16384 the workspace takes about 13 GB with `fu
 | GCC | 13.4.0 | `env/levante.sh` |
 | CMake | 3.31.12 | `env/levante.sh` |
 
-Tested with driver 580.196.11 on an A100-SXM4-40GB.
+Tested with driver 580.196.11 on A100-SXM4 GPUs with 40 and 80 GB.
 
-## Build on Levante
-
-```bash
-cp env/local.sh.example env/local.sh   # then set your path and Slurm account
-scripts/sync.sh                        # copy the source tree to Levante
-```
-
-On a login node, in the copied directory:
+**Build,** in a clone of this repository on a login node:
 
 ```bash
+cp env/local.sh.example env/local.sh   # then set your Slurm account
 scripts/build.sh
 ```
 
-The first run downloads CUTLASS (about 250 MB) and needs internet access.
+The first run downloads CUTLASS (about 250 MB) and needs internet access. To edit on another
+computer instead, set the path in `env/local.sh` there and copy the source tree with
+`scripts/sync.sh`.
+
+**Test,** from the same directory:
+
+```bash
+source env/local.sh
+sbatch --wait slurm/test.sbatch        # any A100, about one minute
+```
+
+The exit code is 0 if all tests pass; the output is in `slurm-oz-test-<job id>.out`. The tests
+that need no GPU run anywhere with Python 3.8 or newer and NumPy:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+**Benchmark,** on an 80 GB A100:
+
+```bash
+sbatch slurm/bench.sbatch ./build/bench_dgemm --moduli 16 \
+    --k-values 256,512,1024,2048,4096,16384     # the first table and figure above
+```
+
+Each program in `bench/` explains its options at the top. The output is stored in
+`results/<job id>/` with the commit, tool versions and GPU state. Jobs refuse to run if the
+build does not match the source.
 
 The comparison with GEMMul8 and fp64-emu also needs their sources and PyTorch:
 
@@ -141,25 +227,6 @@ The comparison with GEMMul8 and fp64-emu also needs their sources and PyTorch:
 scripts/build_competitors.sh            # on a login node, about 15 minutes, 10 GB
 scripts/build.sh -DOZGEMM_COMPARE=ON    # adds bench_compare
 ```
-
-## Test and benchmark
-
-The exact reference needs only Python 3.8 or newer with NumPy, and runs anywhere:
-
-```bash
-python3 -m unittest discover -s tests
-```
-
-The full test suite and the benchmarks need an A100. Submit from the project directory on Levante:
-
-```bash
-source env/local.sh
-sbatch --wait slurm/test.sbatch                      # any A100
-sbatch slurm/bench.sbatch ./build/<program> [args]   # 80 GB A100 only
-```
-
-Benchmark output is stored in `results/<job id>/` with the commit, tool versions
-and GPU state. Jobs refuse to run if the build does not match the source.
 
 To tune the kernels again, for example for another GPU:
 
@@ -176,9 +243,6 @@ To draw all figures from the stored results (needs matplotlib 3.6 or newer):
 ```bash
 python3 scripts/plot_all.py
 ```
-
-`toolchain_check` multiplies INT8 matrices with cuBLAS and with a CUTLASS
-kernel, and requires both to match a CPU result exactly.
 
 To fit the performance model to stored results (needs NumPy):
 
@@ -199,15 +263,12 @@ python3 scripts/predict_blackwell.py tools/a100_model.json
 
 | Path | Content |
 |---|---|
-| `bench/` | Benchmark harness |
-| `cmake/` | Pinned CUTLASS download |
-| `env/` | Levante toolchain and personal settings template |
-| `scripts/` | Copy to Levante, build, plot, performance model |
-| `include/` | C++ headers: public interface, CRT constants, exact arithmetic |
+| `src/`, `include/` | The library: GPU kernels, the DGEMM driver, exact arithmetic |
 | `reference/` | Exact Python reference of the scheme |
-| `results/` | Raw benchmark data |
-| `src/` | The library: GPU kernels and the DGEMM driver |
-| `slurm/` | Test and benchmark jobs |
-| `tests/` | Tests of the reference, CRT constants and harness; `tests/gpu/` compares the library with the reference |
-| `tools/` | Toolchain check, generators for CRT tables and kernel variants, tuning script and its result, fitted model |
-| `docs/` | Plan and task list |
+| `tests/` | Tests of everything; `tests/gpu/` compares the library with the reference |
+| `bench/` | Benchmarks and their harness |
+| `results/` | Raw benchmark data and what follows from it |
+| `scripts/` | Build, copy, plot, performance model |
+| `tools/` | Generators for CRT tables and kernel variants, tuning, fitted model |
+| `docs/` | Plan, predictions, task list with success measures |
+| `slurm/`, `env/`, `cmake/` | Jobs, toolchain, pinned CUTLASS |

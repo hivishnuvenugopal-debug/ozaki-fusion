@@ -91,6 +91,7 @@ void run_cublas_swapped(cublasHandle_t handle, const Problem& p) {
   run_cublas(handle, {p.n, p.m, p.k, p.b, p.a, p.c});
 }
 
+// One CUTLASS variant with its type hidden behind a function, so that all fit in a list.
 struct Kernel {
   std::string name;
   std::function<void(const Problem&)> run;

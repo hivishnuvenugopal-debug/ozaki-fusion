@@ -150,6 +150,7 @@ class AccuracyFile {
 
 // ---- Input ---------------------------------------------------------------------
 
+// A stored by rows, for the variants that get it transposed beforehand.
 __global__ void transpose_kernel(const double* in, double* out, int rows, int cols) {
   // One thread per row and a loop over the columns.
   const int i = blockIdx.x * blockDim.x + threadIdx.x;

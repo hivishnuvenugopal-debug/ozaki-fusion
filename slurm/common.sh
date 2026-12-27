@@ -11,15 +11,18 @@ fi
 source env/levante.sh
 
 # Stop if the programs were not built from the source tree that is present.
-# SOURCE_VERSION is written by scripts/sync.sh, build/BUILD_VERSION by
-# scripts/build.sh. Without this check, results could be attributed to the
-# wrong commit.
+# build/BUILD_VERSION is written by scripts/build.sh, and SOURCE_VERSION by
+# scripts/sync.sh. In a git clone the version is determined below instead, so that
+# changes since the build are noticed. Without this check, results could be
+# attributed to the wrong commit.
 require_current_build() {
   if ! cmp -s SOURCE_VERSION build/BUILD_VERSION; then
     echo "build is missing or older than the source; run scripts/build.sh" >&2
     exit 1
   fi
 }
+
+if [ -e .git ]; then scripts/source_version.sh > SOURCE_VERSION; fi
 
 # Benchmarks write this into every CSV row.
 if [ -f SOURCE_VERSION ]; then

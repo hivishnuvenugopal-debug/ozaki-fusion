@@ -13,6 +13,7 @@ namespace ozbench {
 
 // ---- Statistics --------------------------------------------------------------
 
+// Summary of the repeated measurements of one variant, in seconds.
 struct Stats {
   size_t reps = 0;
   double min = 0, q25 = 0, median = 0, q75 = 0, max = 0;

@@ -2,7 +2,7 @@
 //
 // Example:
 //   ozgemm::Dgemm gemm;
-//   ozgemm::Options options;            // 16 moduli
+//   ozgemm::Options options;            // 16 moduli, fused kernel
 //   ozgemm::Status s = gemm.run(m, n, k, 1.0, a, lda, b, ldb, 0.0, c, ldc, options);
 //
 // All matrices are column-major in GPU memory. The method and all conventions
@@ -39,12 +39,16 @@ enum class Backend {
 
 const char* backend_name(Backend b);  // "cublas", "unfused" or "fused"
 
+// Settings of a call. The defaults are the fastest ones that are as accurate as native
+// DGEMM for ordinary inputs; README.md shows inputs for which they are not.
 struct Options {
   // More moduli keep more bits but cost one more INT8 product each. 16 keep
   // about 55 bits per entry at k = 16384, slightly more than FP64 has.
   int num_moduli = 16;
 
-  Backend backend = Backend::kCublas;
+  // The fused kernel was the fastest backend at every shape measured on an A100, except
+  // for a tie with kUnfused at k = 65536. It also needs the least memory.
+  Backend backend = Backend::kFused;
 
   // Compute the products of all moduli in one kernel launch instead of one launch
   // each. This keeps the GPU busy between moduli, which matters most for small
@@ -131,7 +135,7 @@ class Dgemm {
   struct Layout {
     // INT8 residues. One row of A or one column of B (length k) is contiguous,
     // which cuBLAS and the Tensor Core instruction need for full speed. The
-    // leading dimension is k rounded up; the added entries are 0.
+    // leading dimension is k rounded up to a multiple of 64; the added entries are 0.
     int residue_ld = 0;
     size_t a_stride = 0, b_stride = 0;
     // Products: column-major m x n, leading dimension m rounded up.

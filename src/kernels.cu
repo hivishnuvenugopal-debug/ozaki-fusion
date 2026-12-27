@@ -154,11 +154,14 @@ __global__ void reduce_columns(Vectors x, int chunk, const int32_t* exponent,
   if (threadIdx.x == 0) partial[size_t(blockIdx.y) * x.count + v] = shared[0];
 }
 
+// Entries along k that are reduced together, and the number of such chunks per vector.
 int chunk_size(const Vectors& x) {
   return x.vector_step == 1 ? row_chunk(x.count, x.k) : kColumnChunk;
 }
 int num_chunks(const Vectors& x) { return div_up(x.k, chunk_size(x)); }
 
+// First pass: reduce every chunk of every vector with Op, which is one of the three
+// operations above. Chunk c of vector v goes to partial[c * x.count + v].
 template <typename Op>
 void launch_partial(const Vectors& x, const int32_t* exponent,
                     typename Op::Value* partial) {
@@ -172,6 +175,8 @@ void launch_partial(const Vectors& x, const int32_t* exponent,
   }
 }
 
+// Second pass, one thread per vector: join its chunks. There is one kernel for each Op.
+// This one turns maximum and norm into a shift and reports what makes it invalid.
 __global__ void join_norms(const MaxAndNorm::Value* partial, int count, int chunks,
                            double limit, int32_t* shift, ScalingFlags* flags) {
   const int v = blockIdx.x * blockDim.x + threadIdx.x;
@@ -190,6 +195,7 @@ __global__ void join_norms(const MaxAndNorm::Value* partial, int count, int chun
   shift[v] = shift_from_ratio(__ddiv_rd(limit, total.norm2), 0);
 }
 
+// The slower way, first step: the largest exponent of each vector.
 __global__ void join_exponents(const uint64_t* partial, int count, int chunks,
                                int32_t* exponent) {
   const int v = blockIdx.x * blockDim.x + threadIdx.x;
@@ -201,6 +207,7 @@ __global__ void join_exponents(const uint64_t* partial, int count, int chunks,
   exponent[v] = largest == 0 ? kNoEntries : exponent_of(largest);
 }
 
+// The slower way, second step: the shift from the norm relative to that exponent.
 __global__ void join_shifts(const double* partial, const int32_t* exponent,
                             int count, int chunks, double limit,
                             int32_t* shift) {

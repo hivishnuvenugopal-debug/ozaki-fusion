@@ -3,7 +3,8 @@
 
 Usage: predict_fusion.py CALIBRATION_CSV BASELINES_CSV [MEASURED_CSV ...]
 
-The model of docs/PLAN.md:
+The first, simple model of docs/PLAN.md. docs/PREDICTION.md shows what it got wrong, and
+scripts/perf_model.py is the later one, which describes the whole DGEMM:
 
     time = 2 m n k / P  +  bytes written / BW_write  +  bytes read / BW_read
 
